@@ -600,7 +600,7 @@ if(PORT_SDL2)
   if(WIN32)
     # UTF-8 as the code page, long paths, sharp pixels.
     target_sources(${PROJECT_NAME} PRIVATE app.manifest)
-    target_link_libraries(${PROJECT_NAME} PRIVATE shell32 ole32 ws2_32 userenv ntdll bcrypt advapi32)
+    target_link_libraries(${PROJECT_NAME} PRIVATE shell32 ole32 ws2_32 userenv ntdll bcrypt advapi32 synchronization)
   endif()
 endif()
 option(PORT_LEVEL_WARP "Test builds: start any level and zone (testing/level_warp.cpp)" OFF)

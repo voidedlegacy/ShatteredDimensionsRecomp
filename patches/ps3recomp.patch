@@ -1503,13 +1503,13 @@ index 4929d89..bf9dfbc 100644
 +#else
 +#  define GCM_CPU_RELAX() ((void)0)
 +#endif
-+/* PS3RECOMP_STALL_TRACE=1: what the walker stood on during every frame over 25 ms
-+ * (PS3RECOMP_STALL_TRACE_MS=<ms>), longest first: io offset, address, the word it
-+ * waits to change, the word that ended it. Waits also go to PORT_TRACE. */
-+#if !defined(_MSC_VER)
-+__attribute__((weak))                    /* the port's own, if there is one, takes its place */
++/* PS3RECOMP_STALL_TRACE=1: logs waits on frames over 25 ms (or PS3RECOMP_STALL_TRACE_MS). */
++#if defined(_MSC_VER)
++int port_get_fps_default(void) { return -1; } int port_get_fps(void);
++#pragma comment(linker, "/alternatename:port_get_fps=port_get_fps_default")
++#else
++__attribute__((weak)) int port_get_fps(void) { return -1; }
 +#endif
-+int port_get_fps(void) { return -1; }
 +static int s_st_on = -1, s_watch_why;    /* why: 0 idle (get == put), 1 park, 2 label acquire, 3 report hold, 4 half a command */
 +static struct { u32 off, ea, w0, w1, why; u64 ns, t0; } s_st[64];
 +static u32 s_st_n, s_st_frame, s_st_waits;
