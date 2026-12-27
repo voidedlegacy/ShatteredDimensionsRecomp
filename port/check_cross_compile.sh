@@ -210,6 +210,10 @@ if wants synthetic; then
     Linux)  libs="$libs -lm -ldl -lpthread"; common="$common -D_GNU_SOURCE";;
     *)      # Git's bash on Windows, clang for the MSVC ABI. Rust uses the DLL runtime.
             prefix='' suffix=.lib exe=$exe.exe; common="$common -fms-runtime-lib=dll -D_CRT_SECURE_NO_WARNINGS"
+            # intrin.h first, or SDL2's own _m_prefetch clashes with the one built into new clang.
+            common="$common -include intrin.h"
+            # In a Visual Studio shell, cargo would pick up Git's /usr/bin/link instead of a linker.
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link
             libs="$libs -fuse-ld=lld -lshell32 -lole32 -luser32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lbcrypt";;
   esac
   sources='' objects=''
