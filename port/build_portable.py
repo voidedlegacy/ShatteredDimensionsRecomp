@@ -156,6 +156,9 @@ def main():
         if not options.stand_in:
             die("glslang was not found. Without it the picture would have none of the game's shaders.")
         print("No glslang: enough for the stand-in, not for the game.")
+    if WINDOWS and shutil.which("lld-link"):
+        # In Git Bash / MSYS2, /usr/bin/link can shadow MSVC's link.exe when cargo links build scripts.
+        os.environ.setdefault("CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER", "lld-link")
     run("cmake", "--build", build, "--parallel", options.jobs, "--target", "ShatteredPort")
 
     print("4/4 Putting it together.", flush=True)

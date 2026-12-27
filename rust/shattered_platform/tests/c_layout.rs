@@ -138,7 +138,7 @@ fn rsx_draw_engine_h() {
     let mut c = Checks("#include \"rsx_draw_engine.h\"\n#include <stddef.h>\n".into());
     let table = "rsx_draw_backend";
     c.layout(table, size_of::<RsxDrawBackend>(), align_of::<RsxDrawBackend>(), &RsxDrawBackend::offsets());
-    assert_eq!(RsxDrawBackend::signatures().len(), 45);
+    assert_eq!(RsxDrawBackend::signatures().len(), 46);
     c.signatures(table, &RsxDrawBackend::signatures());
     let fields: Vec<_> = RenderState::FIELDS.iter().enumerate().map(|(i, f)| (*f, i * 4)).collect();
     c.layout("rsx_be_render_state", size_of::<RenderState>(), 4, &fields);

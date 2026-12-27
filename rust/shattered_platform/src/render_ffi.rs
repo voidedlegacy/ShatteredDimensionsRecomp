@@ -54,7 +54,7 @@ macro_rules! c_table {
             };
 
             /// The 41 callbacks that draw a picture, in C order, and whether each one
-            /// is there. The last four only make it faster or describe it.
+            /// is there. The last five only make it faster or describe it.
             pub fn callbacks(&self) -> Vec<(&'static str, bool)> {
                 vec![$((stringify!($a), self.$a.is_some()),)* $((stringify!($b), self.$b.is_some()),)*]
             }
@@ -68,7 +68,7 @@ macro_rules! c_table {
                     $((stringify!($d), offset_of!(Self, $d)),)*
                 ]
             }
-            /// Name, argument types and result of all 45 callbacks, as Rust
+            /// Name, argument types and result of all 46 callbacks, as Rust
             /// spells them, for checks against the C header.
             pub fn signatures() -> Vec<(&'static str, Vec<&'static str>, &'static str)> {
                 vec![
@@ -135,6 +135,7 @@ c_table! {
     draw_reserved(u32, u32, u32);
     bind_vs_constant_rows(*const c_void, u32, *const u64);
     render_scale2() -> u32;
+    depth_tail_as_color(u32, u32, u32, u32, u32, u32) -> u32;
 }
 
 impl RsxDrawBackend {
@@ -679,6 +680,9 @@ fn export_table(caps: &Caps) -> RsxDrawBackend {
         draw_reserved: None,
         bind_vs_constant_rows: None,
         render_scale2: Some(x_render_scale2),
+        // Only faster, and the trait has no word for it: the engine takes a depth
+        // texture taller than its target through guest memory.
+        depth_tail_as_color: None,
     }
 }
 
@@ -1321,7 +1325,7 @@ pub unsafe extern "C" fn shattered_render_dropped_draws(table: *const RsxDrawBac
 
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    assert!(size_of::<RsxDrawBackend>() == 8 * (1 + 45 + 1));
+    assert!(size_of::<RsxDrawBackend>() == 8 * (1 + 46 + 1));
     assert!(size_of::<RenderState>() == 4 * 35 && RenderState::COUNT == 35);
     assert!(size_of::<VertexLayout>() == 44);
     assert!(size_of::<Sampler>() == 16);
