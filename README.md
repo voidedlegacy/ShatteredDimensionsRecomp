@@ -38,7 +38,7 @@ This is early access. I've finished the whole campaign on my Mac, but expect som
 | Apple Silicon Mac | Works, tested on an M5 |
 | Keyboard and mouse | Works, and you can rebind keys |
 | Frame rate | 30, 60, 120 or Uncapped |
-| Controller | Not tested yet |
+| Controller | Works (tested with a PS5 DualSense) |
 | Windows and Linux | Experimental: there is a build to try, not tested on a real PC yet |
 
 ## Known issues
