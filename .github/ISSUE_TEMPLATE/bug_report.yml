@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a build failure, crash, visual glitch or slowdown.
+body:
+  - type: markdown
+    attributes:
+      value: Please remove personal paths and identifiers. Keep game files, keys, saves, generated code and dumps private.
+  - type: input
+    id: environment
+    attributes:
+      label: Mac, memory, macOS and project revision
+      placeholder: "M2, 16 GB, macOS version, short commit from git rev-parse --short HEAD"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the level and checkpoint or the build step that failed.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened instead?
+      description: Mention how often it happens and whether restarting helps.
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Picture settings
+      description: Include the frame cap, resolution, window size, effects and any mid-level changes.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant error or log excerpt
+      description: Paste only the relevant lines after removing personal information.
+      render: text
