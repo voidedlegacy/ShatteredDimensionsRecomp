@@ -82,7 +82,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build clang libsdl2-dev \
             glslang-dev glslang-tools spirv-tools \
-            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers
+            libvulkan-dev mesa-vulkan-drivers vulkan-validationlayers xvfb
       - name: Install Rust
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
@@ -91,6 +91,7 @@ jobs:
         run: |
           git -C ps3recomp apply --check ../patches/ps3recomp.patch
           git -C ps3recomp apply ../patches/ps3recomp.patch
+          git -C ps3recomp apply ../patches/ps3recomp-vulkan.patch
       - name: Build the runtime with Vulkan
         run: |
           cmake -S ps3recomp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPS3RECOMP_RSX_VULKAN=ON | tee configure.log
@@ -105,9 +106,35 @@ jobs:
           export GLSLANG_LIBS
           port/check_cross_compile.sh --only synthetic --ps3recomp ps3recomp --out ci_out \
             --runtime-lib build/libps3recomp_runtime.a --require-vulkan
+      # The program itself, as a player builds it, around an empty game. The title
+      # inside draws three frames and says PASS. Fixed flip pacing: with the game's
+      # own setting a title that does not wait for its flips skips frames.
+      - name: Build the program with a stand-in for the game
+        run: port/build_portable.py --stand-in --toolkit ps3recomp --work ci_out/work --dist ci_out/dist
+      - name: Install and start it, off the screen
+        run: |
+          export HOME="$RUNNER_TEMP/player" PORT_LOG_STDERR=1 PS3RECOMP_GCM_FLIP_PACING=fixed
+          unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
+          mkdir -p "$HOME"
+          game=ci_out/dist/ShatteredDimensions-stand-in/ShatteredDimensions
+          timeout 120 $game --game-dir ci_out/work/stand-in/disc > ci_out/boot.log 2>&1
+          grep -F "[smoke] PASS" ci_out/boot.log
+          timeout 120 $game > ci_out/boot2.log 2>&1        # the folder is remembered
+          grep -F "[smoke] PASS" ci_out/boot2.log
+      # A window needs an X server. Not a reason to fail until it has been seen to work.
+      - name: Start it in a window
+        continue-on-error: true
+        env:
+          SDL_VIDEODRIVER: x11
+        run: |
+          export HOME="$RUNNER_TEMP/player" PORT_LOG_STDERR=1 PS3RECOMP_GCM_FLIP_PACING=fixed
+          unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME
+          timeout 120 xvfb-run -a ci_out/dist/ShatteredDimensions-stand-in/ShatteredDimensions 2>&1 | tee ci_out/window.log | tail -n 60
+          grep -F "window swapchain" ci_out/window.log
+          grep -F "[smoke] PASS" ci_out/window.log
       - name: Logs
         if: failure()
-        run: tail -n 60 ci_out/synthetic/*.log ci_out/synthetic/*.err || true
+        run: tail -n 60 ci_out/synthetic/*.log ci_out/synthetic/*.err ci_out/boot*.log || true
 
   macos:
     name: macOS ARM64
@@ -133,6 +160,7 @@ jobs:
         run: |
           git -C ps3recomp apply --check ../patches/ps3recomp.patch
           git -C ps3recomp apply ../patches/ps3recomp.patch
+          git -C ps3recomp apply ../patches/ps3recomp-vulkan.patch
       - name: platform_apple.mm
         run: |
           [ "$(uname -m)" = arm64 ]
@@ -211,6 +239,7 @@ jobs:
         run: |
           git -C ps3recomp apply --check ../patches/ps3recomp.patch
           git -C ps3recomp apply ../patches/ps3recomp.patch
+          git -C ps3recomp apply ../patches/ps3recomp-vulkan.patch
       - name: Build the runtime
         run: |
           cmake -S ps3recomp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -222,6 +251,21 @@ jobs:
         run: |
           VULKAN_INCLUDE="$(pwd -W)/vulkan-headers/include" \
             port/check_cross_compile.sh --only synthetic --vulkan --ps3recomp ps3recomp --out ci_out
+      # The program itself around an empty game, with MSVC's headers and libraries. No
+      # Vulkan here either, so its title runs through but finds that nothing was drawn.
+      # Not a reason to fail until it has been seen to work.
+      - name: Build the program with a stand-in for the game, and start it
+        continue-on-error: true
+        run: |
+          temp=$(cygpath -m "$RUNNER_TEMP")
+          python port/build_portable.py --stand-in --toolkit ps3recomp --work ci_out/work --dist ci_out/dist \
+            --cmake="-DSDL2_DIR=$temp/SDL2-$SDL2_VERSION/cmake" \
+            --cmake="-DPS3RECOMP_VULKAN_INCLUDE_DIR=$(pwd -W)/vulkan-headers/include"
+          game=ci_out/dist/ShatteredDimensions-stand-in
+          PORT_GAMELOGIC=$game/GameLogic.bin PS3RECOMP_GCM_FLIP_PACING=fixed \
+            timeout 120 $game/ShatteredDimensions.exe $game/EBOOT.elf > ci_out/boot.log 2>&1 || true
+          tail -n 40 ci_out/boot.log
+          grep -F "[smoke] OK: all 11 markers, in order" ci_out/boot.log
       - name: Logs
         if: failure()
         run: tail -n 60 ci_out/synthetic/*.log ci_out/synthetic/*.err || true

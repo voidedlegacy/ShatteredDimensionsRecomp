@@ -4,7 +4,7 @@
 #   port/check_cross_compile.sh --ps3recomp DIR [options]
 #
 # Steps, each can be asked for alone with --only (several: --only cross,rust):
-#   patch      patches/ps3recomp.patch applies to a clean upstream checkout
+#   patch      both patches in patches/ apply to a clean upstream checkout
 #   cross      zig compiles the patched runtime and the port's portable files for
 #              Linux and Windows. Objects only: nothing is linked or started
 #   rust       cargo check of every crate for macOS, Linux and Windows
@@ -68,15 +68,14 @@ if [ -n "$UP" ]; then
     fail "patch: $UP is not at $UPSTREAM_COMMIT"
   elif [ -n "$(git -C "$UP" status --porcelain --untracked-files=no)" ]; then
     fail "patch: $UP has local changes, the check needs a clean checkout"
-  elif git -C "$UP" apply --check "$ROOT/patches/ps3recomp.patch"; then
-    ! wants patch || pass "patch: applies to $UPSTREAM_COMMIT"
-    if [ -z "$PS3" ]; then
-      PS3=$OUT/ps3recomp                    # made new each time, from the commit
-      rm -rf "$PS3" && git clone -q --no-checkout "$UP" "$PS3" && git -C "$PS3" checkout -q $UPSTREAM_COMMIT &&
-        git -C "$PS3" apply "$ROOT/patches/ps3recomp.patch" || { fail "patch: no patched copy in $PS3"; exit 1; }
-    fi
   else
-    fail "patch: does not apply to $UPSTREAM_COMMIT"
+    kit=$OUT/ps3recomp                      # made new each time, from the commit
+    rm -rf "$kit" && git clone -q --no-checkout "$UP" "$kit" && git -C "$kit" checkout -q $UPSTREAM_COMMIT || { fail "patch: no copy in $kit"; exit 1; }
+    for patch in ps3recomp.patch ps3recomp-vulkan.patch; do   # the second one goes on top of the first
+      if git -C "$kit" apply "$ROOT/patches/$patch"; then ! wants patch || pass "patch: $patch applies to $UPSTREAM_COMMIT"
+      else fail "patch: $patch does not apply to $UPSTREAM_COMMIT"; fi
+    done
+    [ -n "$PS3" ] || PS3=$kit
   fi
 elif wants patch; then
   echo "--    patch: not checked, no --upstream"
@@ -107,7 +106,7 @@ cross_one() {   # target, file
   name=$(echo "${file#"$PS3"/}" | sed "s|^$ROOT/||; s|[/ ]|_|g")
   flags="$FLAGS_ALL"
   case $target in *windows*) flags="$flags -D_CRT_SECURE_NO_WARNINGS";; *) flags="$flags -D_GNU_SOURCE";; esac
-  case $file in */port/platform_*|*/port/synthetic_*) flags="$flags -Wall -Wextra -Werror";; esac
+  case $file in */port/platform_*|*/port/synthetic_*|*/port/app_sdl2*|*/port/input_*) flags="$flags -Wall -Wextra -Werror";; esac
   case $file in *.cpp) c="$ZIG c++ -std=c++20";; *) c="$ZIG cc -std=gnu17";; esac
   if $LOW $c -target "$target" $flags -O1 -c "$file" -o "$OUT/cross/$target/$name.o" > "$OUT/cross/$target/$name.log" 2>&1
   then echo "ok $file"; else echo "FAIL $file $OUT/cross/$target/$name.log"; fi
@@ -122,27 +121,17 @@ if wants cross; then
   ln -s "$sdl/SDL2" "$OUT/cross/include/SDL2"
   ln -s "$vulkan/vulkan" "$OUT/cross/include/vulkan"
   [ ! -d "$vulkan/vk_video" ] || ln -s "$vulkan/vk_video" "$OUT/cross/include/vk_video"
-  python3 -B - "$PS3" > "$OUT/cross/include/ppu_recomp.h" <<'PY' || { fail "cross: no stub header"; exit 1; }
-import sys
-sys.path.insert(0, sys.argv[1] + "/tools")
-import check_ppu_scaffold
-sys.stdout.write(check_ppu_scaffold.stub_header())
-PY
-  # The functions the port calls by name. Declared only, and only for the compiler.
-  {
-    echo '#ifdef __cplusplus'; echo 'extern "C" {'
-    cat "$ROOT"/port/*.cpp | grep -oE '\bfunc_[0-9A-F]{8}\b' | sort -u | sed 's/.*/void &(ppu_context*);/'
-    echo '}'; echo '#endif'
-  } >> "$OUT/cross/include/ppu_recomp.h"
-  # Made from the game, so not in the repository. A stub, only if it is not there.
-  echo '{0u, 0u, 0u},' > "$OUT/cross/include/gamelogic_links.inc"
-  echo 0 > "$OUT/cross/include/dsp_signature.inc"
-  FLAGS_ALL="-DPS3RECOMP_RSX_VULKAN -I$OUT/cross/include -I$PS3/include"
+  # Stands for what is made from the game: the functions the port calls by name.
+  python3 -B "$ROOT/port/make_stub_game.py" "$PS3" "$OUT/cross/game" > "$OUT/cross/game.log" || { fail "cross: no stand-in for the game"; exit 1; }
+  FLAGS_ALL="-DPS3RECOMP_RSX_VULKAN -DPORT_SDL2 -DPORT_CHEATS_MENU -I$OUT/cross/include -I$OUT/cross/game/recompiled -I$OUT/cross/game -I$PS3/include"
   for d in $LIBS; do FLAGS_ALL="$FLAGS_ALL -I$PS3/libs/$d"; done
   for d in runtime runtime/spu runtime/ppu runtime/memory runtime/syscalls runtime/platform; do FLAGS_ALL="$FLAGS_ALL -I$PS3/$d"; done
   FLAGS_ALL="$FLAGS_ALL -I$ROOT/port -I$ROOT/rust/include -I$ROOT/rust/shattered_spurs/include -I$ROOT/rust/shattered_platform/include"
   export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-$OUT/zigcache} ZIG_LOCAL_CACHE_DIR=${ZIG_LOCAL_CACHE_DIR:-$OUT/zigcache}
   export ZIG LOW OUT ROOT PS3 FLAGS_ALL
+  app=app_sdl2.cpp
+  grep -q RSX_VULKAN_HOST_WINDOW "$PS3/libs/video/rsx_vulkan_backend.h" ||
+    { app=''; echo "--    cross: app_sdl2.cpp left out, $PS3 has no ps3recomp-vulkan.patch"; }
   export -f cross_one
   for target in x86_64-linux-gnu x86_64-windows-gnu; do
     mkdir -p "$OUT/cross/$target"
@@ -150,8 +139,8 @@ PY
       # The ARM64 fiber switch is for ARM64. host_posix.c says what it is for.
       find "$PS3/libs" "$PS3/runtime" \( -name '*.c' -o -name '*.cpp' \) -not -path '*/tests/*' -not -name 'host_fiber_aarch64.c' |
         case $target in *windows*) grep -v '/runtime/host/';; *) cat;; esac
-      # Not gamelogic_table.cpp: it is a list of the recompiled functions.
-      for f in port_extension.cpp audio_mixer_register.c rust_hooks.cpp platform_sdl2.cpp synthetic_boot.cpp; do echo "$ROOT/port/$f"; done
+      for f in port_extension.cpp audio_mixer_register.c rust_hooks.cpp gamelogic_table.cpp input_core.cpp input_hooks.cpp cheats.cpp \
+               platform_sdl2.cpp input_sdl2.cpp synthetic_boot.cpp $app; do echo "$ROOT/port/$f"; done
       [ $SKIP_WIP = 1 ] || for f in main.cpp frame_rate.cpp port_modules.cpp; do echo "$ROOT/port/$f"; done
     } | sort | sed "s|^|$target |"
   done > "$OUT/cross/files.txt"

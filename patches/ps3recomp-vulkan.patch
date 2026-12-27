@@ -1,0 +1,328 @@
+diff --git a/libs/video/rsx_vulkan_backend.c b/libs/video/rsx_vulkan_backend.c
+index 6f32585..7fc3e8d 100644
+--- a/libs/video/rsx_vulkan_backend.c
++++ b/libs/video/rsx_vulkan_backend.c
+@@ -119,7 +119,8 @@
+  * headless run never depends on a driver that can present. */
+ #define VK_WSI_INSTANCE_FNS(X) \
+     X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) \
+-    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR)
++    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) \
++    X(vkGetPhysicalDeviceSurfacePresentModesKHR)
+ #define VK_WSI_DEVICE_FNS(X) \
+     X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) \
+     X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
+@@ -509,6 +510,17 @@ static double vk_now_seconds(void);
+  * results flushes them first, so everything else keeps the invariant that
+  * all earlier work has completed. */
+ static u32 s_eb_pending;
++/* The render pass the last batched draw left open in s_vk.cmd, for the next draw
++ * into the same targets. Every other command goes through one of the two barrier
++ * functions below or a submission first, and those close it. */
++static struct { VkRenderPass rp; VkFramebuffer fb; } s_eb_pass;
++static void vk_eb_end_pass(void)
++{
++    if (!s_eb_pass.fb) return;
++    pvkCmdEndRenderPass(s_vk.cmd);
++    s_eb_pass.rp = VK_NULL_HANDLE;
++    s_eb_pass.fb = VK_NULL_HANDLE;
++}
+ static void vk_eng_flush(void);
+ static int vk_eb_active(void);       /* batching decided on and on */
+ static u32 vk_eb_max(void);
+@@ -634,6 +646,7 @@ static void vk_device_idle(void)
+  * this command buffer, the present's copy included. */
+ static void vk_cmd_after_everything(VkCommandBuffer cb)
+ {
++    if (cb == s_vk.cmd) vk_eb_end_pass();
+     VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                            .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                            .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
+@@ -687,6 +700,7 @@ static void vk_barrier_image_on(VkCommandBuffer cb, VkImage img, VkImageAspectFl
+ 
+ static void vk_barrier_image(VkImage img, VkImageAspectFlags aspect, VkImageLayout old_layout)
+ {
++    vk_eb_end_pass();
+     vk_barrier_image_on(s_vk.cmd, img, aspect, old_layout);
+ }
+ 
+@@ -1765,6 +1779,35 @@ static void vk_cb_clear(void* ud, u32 flags, u32 color, float depth, u8 stencil)
+  * also blits that image into the next swapchain image. Any failure on this
+  * path drops back to headless with a message instead of failing the run.
+  * -------------------------------------------------------------------------*/
++static int s_vk_resized;
++
++/* A window that belongs to the host (rsx_vulkan_backend_set_host_window). It is
++ * kept outside s_vk, which init clears. The callbacks may run on any thread. */
++static rsx_vulkan_host_window s_host;
++static int s_host_set;
++static int s_host_w, s_host_h;        /* the size seen last, to notice a new one */
++static int s_vsync = 1, s_vsync_used = 1;
++
++void rsx_vulkan_backend_set_host_window(const rsx_vulkan_host_window* window)
++{
++    s_host_set = window != NULL;
++    if (window) s_host = *window;
++}
++
++void rsx_vulkan_backend_set_display_sync(int on)
++{
++    __atomic_store_n(&s_vsync, on != 0, __ATOMIC_RELAXED);
++}
++
++static void vk_host_window_open(void)
++{
++    int n = s_host.extensions ? s_host.extensions(s_host.user, s_vk.inst_exts, 16) : 0;
++    if (n <= 0 || n > 16) { VK_LOG("the host's window cannot show Vulkan, continuing headless\n"); return; }
++    s_vk.inst_ext_count = (u32)n;
++    s_vk.windowed = 1;
++    VK_LOG("window: the host's, %d surface extension(s)\n", n);
++}
++
+ static int vk_env_on(const char* name)
+ {
+     const char* v = getenv(name);
+@@ -1869,6 +1912,7 @@ static LRESULT CALLBACK vk_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+ 
+ static void vk_window_open(const char* title)
+ {
++    if (s_host_set) { vk_host_window_open(); return; }
+     if (!vk_env_on("PS3RECOMP_VK_WINDOW")) return;
+     WNDCLASSEXA wc;
+     memset(&wc, 0, sizeof wc);
+@@ -1910,6 +1954,12 @@ static void vk_window_open(const char* title)
+ 
+ static int vk_create_window_surface(void)
+ {
++    if (s_host_set) {
++        uint64_t surface = 0;
++        if (s_host.create_surface(s_host.user, (void*)s_vk.instance, &surface)) return -1;
++        memcpy(&s_vk.surface, &surface, sizeof surface);   /* a pointer or a 64-bit number, by platform */
++        return 0;
++    }
+     PFN_vkCreateWin32SurfaceKHR create = (PFN_vkCreateWin32SurfaceKHR)
+         pvkGetInstanceProcAddr(s_vk.instance, "vkCreateWin32SurfaceKHR");
+     if (!create) return -1;
+@@ -1920,17 +1970,19 @@ static int vk_create_window_surface(void)
+ 
+ static void vk_window_drawable_size(int* w, int* h)
+ {
++    if (s_host_set) { s_host.drawable_size(s_host.user, w, h); return; }
+     RECT r = { 0, 0, 0, 0 };
+     GetClientRect(s_vk.window, &r);
+     *w = (int)(r.right - r.left); *h = (int)(r.bottom - r.top);
+ }
+ 
+-static int vk_window_minimized(void) { return IsIconic(s_vk.window) != 0; }
++static int vk_window_minimized(void) { return !s_host_set && IsIconic(s_vk.window) != 0; }
+ 
+-static const char* vk_window_error(void) { return "vkCreateWin32SurfaceKHR failed"; }
++static const char* vk_window_error(void) { return s_host_set ? "refused by the host" : "vkCreateWin32SurfaceKHR failed"; }
+ #else
+ static void vk_window_open(const char* title)
+ {
++    if (s_host_set) { vk_host_window_open(); return; }
+     if (!vk_env_on("PS3RECOMP_VK_WINDOW")) return;
+     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
+         VK_LOG("window disabled, continuing headless: SDL video init failed: %s\n", SDL_GetError());
+@@ -1970,22 +2022,48 @@ static void vk_window_open(const char* title)
+ 
+ static int vk_create_window_surface(void)
+ {
++    if (s_host_set) {
++        uint64_t surface = 0;
++        if (s_host.create_surface(s_host.user, (void*)s_vk.instance, &surface)) return -1;
++        memcpy(&s_vk.surface, &surface, sizeof surface);   /* a pointer or a 64-bit number, by platform */
++        return 0;
++    }
+     return SDL_Vulkan_CreateSurface(s_vk.window, s_vk.instance, &s_vk.surface) ? 0 : -1;
+ }
+ 
+ static void vk_window_drawable_size(int* w, int* h)
+ {
++    if (s_host_set) { s_host.drawable_size(s_host.user, w, h); return; }
+     SDL_Vulkan_GetDrawableSize(s_vk.window, w, h);
+ }
+ 
+ static int vk_window_minimized(void)
+ {
+-    return (SDL_GetWindowFlags(s_vk.window) & SDL_WINDOW_MINIMIZED) != 0;
++    /* A host's window has no size while it is minimized. */
++    return !s_host_set && (SDL_GetWindowFlags(s_vk.window) & SDL_WINDOW_MINIMIZED) != 0;
+ }
+ 
+-static const char* vk_window_error(void) { return SDL_GetError(); }
++static const char* vk_window_error(void) { return s_host_set ? "refused by the host" : SDL_GetError(); }
+ #endif
+ 
++/* FIFO is the one mode every driver has. Without display sync a frame replaces the
++ * one still waiting (no tearing), or is shown at once where that is not offered. */
++static VkPresentModeKHR vk_present_mode(void)
++{
++    s_vsync_used = __atomic_load_n(&s_vsync, __ATOMIC_RELAXED);
++    if (s_vsync_used) return VK_PRESENT_MODE_FIFO_KHR;
++    VkPresentModeKHR modes[16];
++    u32 n = 16;
++    const VkResult r = pvkGetPhysicalDeviceSurfacePresentModesKHR(s_vk.phys, s_vk.surface, &n, modes);
++    if (r != VK_SUCCESS && r != VK_INCOMPLETE) return VK_PRESENT_MODE_FIFO_KHR;
++    VkPresentModeKHR best = VK_PRESENT_MODE_FIFO_KHR;
++    for (u32 i = 0; i < n; i++) {
++        if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) return modes[i];
++        if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR) best = modes[i];
++    }
++    return best;
++}
++
+ /* 0 on success, 1 when the window has no drawable area right now (the old swapchain is kept), -1 on failure. */
+ static int vk_create_swapchain(void)
+ {
+@@ -2053,7 +2131,7 @@ static int vk_create_swapchain(void)
+         .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
+         .preTransform = caps.currentTransform, .compositeAlpha = alpha,
+-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,   /* the one mode every driver has */
++        .presentMode = vk_present_mode(),
+         .clipped = VK_TRUE, .oldSwapchain = old,
+     };
+     VkSwapchainKHR sc = VK_NULL_HANDLE;
+@@ -2096,7 +2174,12 @@ static int vk_window_hidden(void)
+     int w = 0, h = 0;
+     if (vk_window_minimized()) return 1;
+     vk_window_drawable_size(&w, &h);
+-    return w <= 0 || h <= 0;
++    if (w <= 0 || h <= 0) return 1;
++    /* Nobody reports a host window's new size, and it may be drawn scaled for
++     * ever without an error from the driver. */
++    if (s_host_set && (w != s_host_w || h != s_host_h)) { s_host_w = w; s_host_h = h; s_vk_resized = 1; }
++    if (s_vsync_used != __atomic_load_n(&s_vsync, __ATOMIC_RELAXED)) s_vk_resized = 1;
++    return 0;
+ }
+ 
+ static void vk_swapchain_lost(void)
+@@ -4373,6 +4456,7 @@ static int vk_eb_upload(VkImage img, VkBufferImageCopy* region, const void* src,
+ static void vk_eng_flush(void)
+ {
+     if (!s_eb_pending) return;
++    vk_eb_end_pass();
+     s_eb_pending = 0;               /* first: the submit below must not re-enter */
+     vk_submit_and_wait();
+     s_eb.vb_head = s_eb.ib_head = s_eb.ub_head = s_eb.sb_head = 0;
+@@ -4450,6 +4534,27 @@ static VkDescriptorSet vk_eng_write_descriptors_to(const vk_eng_pipe* P, VkDescr
+     return set;
+ }
+ 
++/* Whether the draw set up in s_e2 samples one of the bound colour targets. Depth
++ * is only ever sampled as a snapshot. */
++static int vk_eng_samples_target(u32 n)
++{
++    for (u32 u = 0; u < RSX_MAX_TEXTURES; u++) {
++        if (!((s_e2.tex_mask >> u) & 1u) || !s_e2.tex[u] || s_e2.tex[u] >= VK_ENG_MAX_OBJ) continue;
++        const vk_eng_obj* o = &s_eobj[s_e2.tex[u]];
++        const u32 surface = o->kind == VK_ENG_VIEW ? o->surface : s_e2.tex[u];
++        for (u32 i = 0; i < n; i++) if (surface == s_eng_bound.rt[i]) return 1;
++    }
++    return 0;
++}
++
++/* VK_DRAW_MERGE=0: a render pass for each draw, as before, to compare. */
++static int vk_eb_merge(void)
++{
++    static int on = -1;
++    if (on < 0) { const char* e = getenv("VK_DRAW_MERGE"); on = !(e && *e == '0'); }
++    return on;
++}
++
+ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices, u32 vertex_count,
+                         u32 stride, const u32* indices, u32 index_count)
+ {
+@@ -4525,14 +4630,18 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+         }
+         if (batched && !set) batched = 0;
+     }
++    int in_pass = 0;
+     if (batched) {
+         memcpy((u8*)s_eb.vb.ptr + voff, vertices, (size_t)vbytes);
+         if (ibytes) memcpy((u8*)s_eb.ib.ptr + ioff, indices, (size_t)ibytes);
+         vbuf = s_eb.vb.buf; ibuf = s_eb.ib.buf;
+         if (!s_eb_pending && vk_begin()) return;
++        /* Draws into the same targets are in order without a barrier. With one
++         * render pass for each, a scene of 2,700 draws took 110 ms. */
++        in_pass = s_eb_pass.fb && s_eb_pass.fb == fb && s_eb_pass.rp == rp && !vk_eng_samples_target(n);
+         /* Earlier draws of this batch may have rendered what this one samples
+          * or blends over: order it after all of them. */
+-        vk_cmd_after_everything(s_vk.cmd);
++        if (!in_pass) vk_cmd_after_everything(s_vk.cmd);
+     } else {
+         if (s_eb_pending) vk_eng_flush();
+         if (vk_ensure_vertex_buffer(vbytes)) return;
+@@ -4551,12 +4660,12 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+     }
+     /* Everything submitted before is complete (each submission is waited
+      * on); this orders memory for the surfaces this draw touches. */
+-    for (u32 i = 0; i < n; i++)
++    for (u32 i = 0; i < n && !in_pass; i++)
+         vk_barrier_image(s_eobj[s_eng_bound.rt[i]].im.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL);
+     VkRenderPassBeginInfo rbi = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+                                   .renderPass = rp, .framebuffer = fb,
+                                   .renderArea = { { 0, 0 }, { w, h } } };
+-    pvkCmdBeginRenderPass(s_vk.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
++    if (!in_pass) pvkCmdBeginRenderPass(s_vk.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+     pvkCmdBindPipeline(s_vk.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+     VkViewport vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
+     if (s_e2.have_vp && s_e2.vp[2] > 0.0f && s_e2.vp[3] > 0.0f) {
+@@ -4588,7 +4697,8 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+     } else {
+         pvkCmdDraw(s_vk.cmd, vertex_count, 1, 0, 0);
+     }
+-    pvkCmdEndRenderPass(s_vk.cmd);
++    if (batched && vk_eb_merge()) { s_eb_pass.rp = rp; s_eb_pass.fb = fb; }
++    else pvkCmdEndRenderPass(s_vk.cmd);
+     if (!batched) { vk_submit_and_wait(); return; }
+     s_eb.draws++;
+     if (++s_eb_pending >= s_eb.max_draws) vk_eng_flush();
+@@ -4911,6 +5021,8 @@ void rsx_vulkan_backend_shutdown(void)
+ 
+ int rsx_vulkan_backend_pump_messages(void)
+ {
++    /* The host's own thread takes the events of the host's window. */
++    if (s_host_set) return s_host.closed && s_host.closed(s_host.user) ? -1 : 0;
+ #ifdef _WIN32
+     /* The message queue belongs to the thread that created the window: the
+      * host pumps from that thread, as for the D3D12 backend. */
+diff --git a/libs/video/rsx_vulkan_backend.h b/libs/video/rsx_vulkan_backend.h
+index 30529c3..e105b4f 100644
+--- a/libs/video/rsx_vulkan_backend.h
++++ b/libs/video/rsx_vulkan_backend.h
+@@ -123,6 +123,32 @@ int  rsx_vulkan_backend_depth_bounds(void);
+  * backend. */
+ int  rsx_vulkan_backend_guest_programs(void);
+ 
++/* ---- a window that belongs to the host ------------------------------------
++ *
++ * Without this the backend opens a window of its own on the thread that calls
++ * init, and Esc in it quits. A host with a main thread for events and with Esc
++ * as a key of the game passes its window here before init, and
++ * PS3RECOMP_VK_WINDOW no longer matters. NULL goes back to the old way.
++ *
++ * The callbacks run on the threads that init and present, not on the host's main
++ * thread. The structure is copied, the window must outlive the backend. */
++#define RSX_VULKAN_HOST_WINDOW 1
++typedef struct rsx_vulkan_host_window {
++    void* user;
++    /* Writes at most `cap` names of instance extensions, which stay valid.
++     * Returns their number, 0 if the window cannot show Vulkan. */
++    int  (*extensions)(void* user, const char** names, int cap);
++    /* `instance` is the VkInstance. *surface gets the VkSurfaceKHR. 0: done. */
++    int  (*create_surface)(void* user, void* instance, uint64_t* surface);
++    void (*drawable_size)(void* user, int* w, int* h);   /* pixels, 0 x 0: minimized */
++    int  (*closed)(void* user);                          /* may be NULL */
++} rsx_vulkan_host_window;
++void rsx_vulkan_backend_set_host_window(const rsx_vulkan_host_window* window);
++
++/* 1, the default: a present waits for the display. 0: it does not, where the
++ * driver can do that. Any thread, at any time. */
++void rsx_vulkan_backend_set_display_sync(int on);
++
+ #ifdef __cplusplus
+ }
+ #endif
