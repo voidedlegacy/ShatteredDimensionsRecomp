@@ -732,7 +732,8 @@ void test_sdl2(const fs::path& work, char* program)
     const fs::path cache = home / "cache" / "shattered-dimensions";
 #endif
     const fs::path disc = make_disc(work / "disc \xC3\xA4", "BLUS30499"), other = make_disc(work / "other", "BLES00000");
-    const std::string disc_text = utf8(disc), other_text = utf8(other);
+    /* shattered_sdl2_open expects argv in the system code page, like main(). */
+    const std::string disc_text = disc.string(), other_text = other.string();
     const fs::path settings = config / "settings.json";
     write_file(settings, "{ // mine\n  \"volume\": 0.50, \"frame_rate\": 60 }");
 
