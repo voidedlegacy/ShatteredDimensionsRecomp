@@ -194,7 +194,7 @@ jobs:
           temp=$(cygpath -m "$RUNNER_TEMP")
           curl -fsSL -o "$temp/sdl2.zip" "https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VERSION/SDL2-devel-$SDL2_VERSION-VC.zip"
           echo "$SDL2_SHA256 *$temp/sdl2.zip" | sha256sum -c -
-          unzip -q "$temp/sdl2.zip" -d "$temp"
+          7z x -y -o"$temp" "$temp/sdl2.zip" > /dev/null
           sdl="$temp/SDL2-$SDL2_VERSION"
           mkdir -p "$temp/sdl2-include"
           cp -r "$sdl/include" "$temp/sdl2-include/SDL2"
