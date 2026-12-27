@@ -1,3 +1,23 @@
+> [!IMPORTANT]
+> **You need your own copy of the game.** This repository contains only the port and build tools — no game files, assets, or compiled binaries. You build the app locally on your own Mac.
+
+<h1 align="center">
+  <img src="./docs/images/logo.png" alt="Spider-Man: Shattered Dimensions Recompiled">
+  <br>
+  <a href="https://github.com/voidedlegacy/ShatteredDimensionsRecomp/releases">
+    <img src="https://img.shields.io/github/v/release/voidedlegacy/ShatteredDimensionsRecomp?include_prereleases" alt="Releases">
+  </a>
+  <a href="https://github.com/voidedlegacy/ShatteredDimensionsRecomp/stargazers">
+    <img src="https://img.shields.io/github/stars/voidedlegacy/ShatteredDimensionsRecomp" alt="Stars">
+  </a>
+  <a href="https://github.com/voidedlegacy/ShatteredDimensionsRecomp/actions/workflows/ci.yml">
+    <img src="https://github.com/voidedlegacy/ShatteredDimensionsRecomp/actions/workflows/ci.yml/badge.svg" alt="CI">
+  </a>
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/github/license/voidedlegacy/ShatteredDimensionsRecomp" alt="License">
+  </a>
+</h1>
+
 # ShatteredDimensionsRecomp
 
 A native Apple Silicon Mac port of *Spider-Man: Shattered Dimensions*, built from the PS3 version with static recompilation.
@@ -7,8 +27,6 @@ A native Apple Silicon Mac port of *Spider-Man: Shattered Dimensions*, built fro
 | Amazing | Noir | Ultimate |
 | --- | --- | --- |
 | ![Amazing Spider-Man in the Kraven level](docs/images/amazing-kraven.jpg) | ![Spider-Man Noir at the carnival](docs/images/noir-carnival.jpg) | ![Ultimate Spider-Man in the Carnage level](docs/images/ultimate-carnage.jpg) |
-
-**You need your own copy of the game.** This repo has the port and the build tools, but no game files. You build the app on your own Mac.
 
 ## Status
 
