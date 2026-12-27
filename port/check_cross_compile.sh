@@ -31,13 +31,13 @@ UPSTREAM_COMMIT=e85647a33ce5f9391788f0e3f52ab395a7fe6a89
 here() { pwd -W 2>/dev/null || pwd; }          # Git's bash on Windows: D:/x, not /d/x
 ROOT=$(cd "$(dirname "$0")/.." && here)
 PS3=${PS3RECOMP_DIR:-} UP=${PS3RECOMP_UPSTREAM:-} OUT=${OUT:-$ROOT/run/ci_harness_scratch}
-STEPS=patch,cross,rust SKIP_WIP=0 LIB='' VULKAN='' SANITIZE=''
+STEPS=patch,cross,rust SKIP_WIP=0 RUNTIME_LIB='' VULKAN='' SANITIZE=''
 usage() { sed -n '2,31s/^# \{0,1\}//p' "$0"; exit "$1"; }
 while [ $# -gt 0 ]; do
   case $1 in
     --ps3recomp|--upstream|--out|--only|--runtime-lib)
       [ $# -ge 2 ] || usage 2
-      case $1 in --ps3recomp) PS3=$2;; --upstream) UP=$2;; --out) OUT=$2;; --only) STEPS=$2;; --runtime-lib) LIB=$2;; esac
+      case $1 in --ps3recomp) PS3=$2;; --upstream) UP=$2;; --out) OUT=$2;; --only) STEPS=$2;; --runtime-lib) RUNTIME_LIB=$2;; esac
       shift;;
     --synthetic) STEPS=$STEPS,synthetic;;
     --skip-port-wip) SKIP_WIP=1;;
@@ -53,7 +53,7 @@ for step in $(echo "$STEPS" | tr , ' '); do
   case $step in patch|cross|rust|synthetic) ;; *) echo "unknown step $step" >&2; exit 2;; esac
 done
 mkdir -p "$OUT" && OUT=$(cd "$OUT" && here) || exit 1
-[ -z "$LIB" ] || LIB=$(cd "$(dirname "$LIB")" && here)/$(basename "$LIB")
+[ -z "$RUNTIME_LIB" ] || RUNTIME_LIB=$(cd "$(dirname "$RUNTIME_LIB")" && here)/$(basename "$RUNTIME_LIB")
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 # On somebody's own Mac this stays out of the way.
 LOW=''; if [ -z "${CI:-}" ] && command -v taskpolicy >/dev/null; then LOW='taskpolicy -b'; fi
@@ -217,8 +217,8 @@ if wants synthetic; then
             libs="$libs -fuse-ld=lld -lshell32 -lole32 -luser32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lbcrypt";;
   esac
   sources='' objects=''
-  if [ -n "$LIB" ]; then
-    sources="$PS3/runtime/host/host_stubs.c"; libs="$LIB $libs"
+  if [ -n "$RUNTIME_LIB" ]; then
+    sources="$PS3/runtime/host/host_stubs.c"; libs="$RUNTIME_LIB $libs"
     [ "$system" != Darwin ] || libs="$libs -framework Metal -framework VideoToolbox -framework CoreVideo -framework CoreMedia -framework QuartzCore -framework Foundation"
   else
     defs="$defs -DSYNTHETIC_ENGINE_ONLY"
@@ -230,7 +230,7 @@ if wants synthetic; then
     [ "$vulkan" = /usr/include ] || inc="$inc -I$vulkan"
     defs="$defs -DPS3RECOMP_RSX_VULKAN" sources="$sources $V/rsx_vulkan_backend.c"
     # With the whole runtime the translator and glslang come from there.
-    [ -n "$LIB" ] || sources="$sources $V/rsx_shader_spirv.cpp"
+    [ -n "$RUNTIME_LIB" ] || sources="$sources $V/rsx_shader_spirv.cpp"
     if [ -n "${GLSLANG_LIBS:-}" ]; then defs="$defs -DPS3RECOMP_HAVE_SPIRV_TRANSLATION=1" libs="$libs $GLSLANG_LIBS"; fi
     [ -z "${GLSLANG_INCLUDE:-}" ] || inc="$inc -I$GLSLANG_INCLUDE"
   fi
