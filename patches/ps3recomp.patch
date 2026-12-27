@@ -246,7 +246,7 @@ index ab241cf..781c216 100644
 +     * the file was read, hold that state. The file is emptied on reading; the
 +     * last line ends the script (state released). */
 +    { static int s_sq = -1; static char sq_path[512];
-+      static struct { double ms; unsigned m; int st[4]; } ev[256]; static int n_ev = 0; static struct timespec t0;
++      static struct { double ms; unsigned m; int st[4]; } ev[256]; static int n_ev = 0; static ULONGLONG t0;
 +      if (s_sq < 0) { const char* e = getenv("PAD_SEQ"); s_sq = (e && *e) ? 1 : 0;
 +                      if (s_sq) { strncpy(sq_path, e, sizeof sq_path - 1); sq_path[sizeof sq_path - 1] = 0; } }
 +      if (s_sq && port_no == 0) {
@@ -256,12 +256,12 @@ index ab241cf..781c216 100644
 +                  while (n_ev < 256 && fgets(buf, sizeof buf, f))
 +                      if (sscanf(buf, "%lf %i %d %d %d %d", &ev[n_ev].ms, (int*)&ev[n_ev].m, &ev[n_ev].st[0], &ev[n_ev].st[1], &ev[n_ev].st[2], &ev[n_ev].st[3]) == 6) n_ev++;
 +                  fclose(f);
-+                  if (n_ev) { FILE* w = fopen(sq_path, "wb"); if (w) fclose(w); clock_gettime(CLOCK_MONOTONIC, &t0);
++                  if (n_ev) { FILE* w = fopen(sq_path, "wb"); if (w) fclose(w); t0 = GetTickCount64();
 +                              printf("[cellPad] PAD_SEQ start %d\n", n_ev); fflush(stdout); } }
 +          }
 +          if (n_ev) {
-+              struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
-+              const double ms = (t.tv_sec - t0.tv_sec) * 1e3 + (t.tv_nsec - t0.tv_nsec) * 1e-6;
++              const ULONGLONG t = GetTickCount64();
++              const double ms = (double)(t - t0);
 +              int k = -1; for (int i = 0; i < n_ev; i++) if (ms >= ev[i].ms) k = i;
 +              if (k == n_ev - 1) { n_ev = 0; printf("[cellPad] PAD_SEQ end\n"); fflush(stdout); }
 +              else if (k >= 0) {
@@ -2877,7 +2877,7 @@ index f8a97a6..d1f3e69 100644
 +#include <time.h>
 +static int s_texlog = -1;
 +static struct { char tag; u32 off, fmt, w, h, n; u64 ns; } s_tl[512];
-+static u64 eng_tl_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (u64)t.tv_sec * 1000000000ull + (u64)t.tv_nsec; }
++static u64 eng_tl_now(void) { return eng_perf_now_ns(); }
 +static u64 eng_tl_begin(void)
 +{ if (s_texlog < 0) s_texlog = getenv("PORT_TEXLOG") ? 1 : 0; return s_texlog ? eng_tl_now() : 0; }
 +static void eng_tl_end(u64 t0, char tag, u32 off, u32 fmt, u32 w, u32 h)
@@ -4011,8 +4011,8 @@ index f8a97a6..d1f3e69 100644
 +                prev = state;
 +            }
 +            if (f && n) {
-+            struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
-+            fprintf(f, "%u %.6f %.4f %.4f %.4f %.4f %.4f %.4f %u %u\n", lastf, ts.tv_sec + ts.tv_nsec * 1e-9, p[0], p[1], p[2], -v[8], -v[9], -v[10], cnt[b], n);
++            const u64 cam_ns = eng_perf_now_ns();
++            fprintf(f, "%u %.6f %.4f %.4f %.4f %.4f %.4f %.4f %u %u\n", lastf, (double)cam_ns * 1e-9, p[0], p[1], p[2], -v[8], -v[9], -v[10], cnt[b], n);
 +            fflush(f);
 +            }
 +        }
