@@ -214,7 +214,7 @@ if wants synthetic; then
             common="$common -include intrin.h"
             # In a Visual Studio shell, cargo would pick up Git's /usr/bin/link instead of a linker.
             export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link
-            libs="$libs -fuse-ld=lld -lshell32 -lole32 -luser32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lbcrypt";;
+            libs="$libs -fuse-ld=lld -lshell32 -lole32 -luser32 -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lbcrypt -lsynchronization";;
   esac
   sources='' objects=''
   if [ -n "$RUNTIME_LIB" ]; then
