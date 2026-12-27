@@ -1,0 +1,27 @@
+[package]
+name = "shattered_spurs"
+description = "Handwritten Rust replacements for Shattered Port's recompiled SPU jobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["simd"]
+# The fast path of the processor, if there is one: so far only on ARM64. Without
+# it, or on another processor, the scalar form runs.
+simd = ["neon"]
+# The ARM64 one. Everything that needs it asks for this name.
+neon = []
+
+[[bench]]
+name = "speed"
+harness = false
+
+[[bench]]
+name = "six"
+harness = false
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"

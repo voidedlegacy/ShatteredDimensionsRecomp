@@ -1,0 +1,18 @@
+[package]
+name = "shattered_platform"
+description = "Rendering and platform boundary of Shattered Port: backend trait, C adapters, controls, pipeline list"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+# The workspace builds with panic = "abort": in the port a panic ends the game
+# instead of being caught at the C boundary (render_ffi.rs). It never unwinds into C
+# either way. Tests are always built with unwinding, so they can check that boundary.

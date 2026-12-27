@@ -4,6 +4,8 @@ A native Apple Silicon Mac port of *Spider-Man: Shattered Dimensions* built from
 
 **Bring your own PS3 disc files.** The supported release is **BLUS30499** (USA, English/French). This repository contains the port and build tools. You generate the game code and build the app locally.
 
+**Early access.** The campaign is playable on Apple Silicon. Expect occasional visual glitches and frame drops in busy scenes. This source release requires a local build.
+
 ## Before you build
 
 - **Mac** — Apple Silicon, macOS 14 or later and a macOS 14+ SDK. The clean build was tested on macOS 27.2. Older versions need compatible dependencies and remain unverified.
@@ -26,13 +28,20 @@ One clean build on an M5 took about 7 minutes with four build jobs. The checkout
    brew install cmake ninja python sdl2-compat sdl3 glslang spirv-cross
    ```
 
-3. From the repository root, replace all three example paths with your own. Keep the quotes around each path.
+3. Clone the repository and enter its directory. If you already downloaded the source, open its root directory instead.
+
+   ```sh
+   git clone https://github.com/voidedlegacy/ShatteredDimensionsRecomp.git
+   cd ShatteredDimensionsRecomp
+   ```
+
+4. Replace all three example paths with your own. Keep the quotes around each path.
 
    ```sh
    port/build_macos.sh "/path/to/EBOOT.elf" "/path/to/GameLogic.prx" "/path/to/PS3_GAME"
    ```
 
-4. Launch the app. Keep the original game folder accessible at the same path.
+5. Launch the app. Keep the original game folder accessible at the same path.
 
    ```sh
    open "dist/Shattered Dimensions.app"
@@ -49,16 +58,17 @@ The campaign has been completed on Mac. A separate clean-build test reached the 
 | Keyboard and mouse bindings | Controls menu |
 | 30, 60, 120 FPS or Uncapped | Picture menu |
 | Smooth Motion at 30 FPS | Requires a supported Mac, macOS 26+ and a build made with the macOS 26+ SDK |
+| FPS and slowest frame | Picture → Show FPS and Slowest Frame. Resets when you quit. |
 | Saves and controls | `~/Library/Application Support/Shattered Dimensions/` |
 | Game log | `~/Library/Logs/Shattered Dimensions.log` |
 
 ## Known issues
 
-Players have reported the following in development builds. The triggers are still under investigation.
+This build fixes black stripes on the Carnage dock at 1.5× resolution. The following reports from development builds remain open.
 
 - **Deadpool** — The grab prompt can show a black key instead of **E**.
 - **Carnage** — The dock floor can turn black. Near the prison, walls or ceilings can disappear from view.
-- **Performance** — Busy fights with fire and many enemies can drop frames. Compiling shaders for the first time can also cause brief pauses.
+- **Performance** — Busy fights and the Hobgoblin Skytower sequence can fall below 60 FPS. Compiling shaders for the first time can also cause brief pauses.
 
 If you encounter one, include the checkpoint, Picture settings and any resolution changes in your [bug report](CONTRIBUTING.md#report-a-bug).
 

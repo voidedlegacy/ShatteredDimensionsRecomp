@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["rust/shattered_core", "rust/shattered_spurs", "rust/shattered_platform", "rust/differential"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+# Rust is called from C++ and recompiled code, which cannot unwind a panic.
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1

@@ -1,0 +1,18 @@
+[package]
+name = "shattered_core"
+description = "Handwritten Rust replacements for Shattered Port's recompiled functions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+# The port links one Rust library, this one. The SPU jobs are in it.
+[dependencies]
+shattered_spurs = { path = "../shattered_spurs" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"

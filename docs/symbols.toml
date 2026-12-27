@@ -1,0 +1,2002 @@
+title = "Shattered Port BLUS30499"
+revision = "24f6a6d"
+endian = "big"
+address_bits = 32
+# Addresses are guest EAs. job IDs are strings. Fields inherit their layout's
+# source and confidence. min_size is a lower bound, size is a known stride
+# or wire length. ptr and opd are four-byte EAs. Handles are opaque u32s.
+# verified = explicit port/handoff evidence or direct static observation.
+# inferred = proposed meaning, even when the access itself is certain.
+# Source aliases below resolve to repo-relative paths. GNN is a lifted unit.
+# This file holds the entries the port and the Rust rewrite rely on. The full
+# catalogs are symbols_eboot.toml and symbols_gamelogic.toml. Where they differ
+# from this file on HealthManager, this file and wave2_health_manager.md win.
+# aliases = earlier names of the same entry. rust = commit that replaced the
+# recompiled function. Data and disputed sites are never dispatch targets.
+
+[sources]
+C = "port/cheats.mm"
+I = "port/input_map.mm"
+F = "port/frame_rate.cpp"
+M = "port/port_modules.cpp"
+B = "port/main.cpp"
+P = "port/gamelogic_table.cpp"
+L = "port/testing/level_warp.cpp"
+U = "run/uncap/HANDOFF_UNCAPPED.md"
+H = "run/uncap/HANDOFF.md"
+X = "analysis/gl/GameLogic_exports.json"
+A = "analysis/EBOOT.imports.json + port/recompiled/ppu_hle_nids.cpp"
+G = "port/recompiled_gamelogic2/ppu_recomp_NNN.cpp"
+E = "port/recompiled/ppu_recomp_NNN.cpp"
+S = "docs/symbols_gamelogic.toml"
+T = "docs/symbols_eboot.toml"
+W = "docs/wave2_health_manager.md"
+D = "docs/wave2_combat_messaging.md"
+J = "docs/wave3_spurs_jobs.md"
+K = "docs/wave3_spurs_remaining.md"
+R = "port/CMakeLists.txt + port/rust_hooks.cpp + rust/differential"
+
+[catalogs]
+eboot = "docs/symbols_eboot.toml"
+gamelogic = "docs/symbols_gamelogic.toml"
+
+[wave1]
+status = "done"
+confidence = "verified"
+source = "R"
+commit = "24f6a6d"
+replaced = [0x0024C718, 0x3054AE14, 0x3075D284, 0x3084EFC0, 0x30861958, 0x3087A820]
+evidence = "6 of 6 replaced through the build-time rename, covered by rust/differential/tests/wave1.rs. strlen at 0x004BDE18 was the build proof in commit 1608133"
+
+[wave2]
+status = "Health, camera, input, progression and streaming are done. Combat and messaging are being written"
+top_target = "HealthManager"
+spec = "docs/wave2_health_manager.md"
+combat_spec = "docs/wave2_combat_messaging.md"
+step_2a = [0x3054ADD8, 0x3054AE4C, 0x3054AE70, 0x3054AF48]
+step_2b = [0x3054C280, 0x3054C528, 0x3054C8E0, 0x3054CEB0, 0x3054D1BC, 0x3054D210, 0x3054D5C4, 0x3054DBE4]
+
+[message_hash]
+confidence = "verified"
+source = "S"
+algorithm = "CRC-32, reflected polynomial 0xEDB88320, final XOR 0xFFFFFFFF"
+state_before_name = 0x320C0996
+evidence = "Continue the CRC over the CamelCase name. Checked: Hit, StartGame, ZoneEntered, FullHeal, Update, SetCriticalHealth, OverdriveModeStart, OverdriveModeStop. The prefix text behind the starting state is not known"
+
+[memory]
+confidence = "verified"
+source = "B:170-174,375 M:26-30,165"
+main_stack_top = 0x0FF00000
+main_stack_bytes = 0x100000
+thread_stack_region = 0xD0000000
+raw_spu_region = 0xE0000000
+dma_readonly_end = 0x005C5EB0
+module_base = 0x30000000
+module_bytes = 0xAB9AAC
+module_id = 0x23000001
+
+[[function]]
+name = "VblankIncrement"
+rust = "24f6a6d"
+module = "EBOOT"
+address = 0x0024C718
+confidence = "verified"
+source = "F:4,88"
+evidence = "Atomic counter increment at stock rate"
+
+[[function]]
+name = "EndFrameWait"
+module = "EBOOT"
+address = 0x0024A7A4
+confidence = "verified"
+source = "U:34"
+evidence = "Wait for two vblanks then flip completion"
+
+[[function]]
+name = "MeasureFrameTime"
+module = "EBOOT"
+address = 0x00474FF0
+confidence = "verified"
+source = "U:33,F:8-12"
+evidence = "Timebase seconds with floor and 0.1 s ceiling"
+
+[[site]]
+name = "StickAxisConstants"
+aliases = ["RescaleStickAxisSite"]
+module = "EBOOT"
+address = 0x002ACB20
+end = 0x002ACB48
+kind = "data"
+confidence = "verified"
+source = "T,I:720"
+evidence = "Float constant pool, not code: nine floats and one padding word, read only by InputMgr_ConvertPadData. Never dispatch or hook. The function at 0x002ACB1C before it is a single return"
+
+[[function]]
+name = "InputMgr_EmptyStub"
+module = "EBOOT"
+address = 0x002ACB1C
+confidence = "verified"
+source = "T"
+evidence = "Returns at once. Not the deadzone"
+
+[[function]]
+name = "InputMgr_ConvertPadData"
+module = "EBOOT"
+address = 0x002ACB48
+confidence = "verified"
+source = "T"
+evidence = "The deadzone. r3 InputMgr r4 port. Body ends at 0x002AD1CC. Axis = (raw - 127.5) / 127.5, magnitude below 0.3 becomes 0, then each stick of radius r is scaled by min(1, (r - 0.3) * 1.666667) / r and clamped to -1..1. Full output at r = 0.9"
+
+[[function]]
+name = "InputMgr_Update"
+module = "EBOOT"
+address = 0x002AD2C8
+confidence = "verified"
+source = "T"
+evidence = "Per-frame poll of seven ports. Only caller of InputMgr_ConvertPadData, once per connected port with valid data"
+
+[[function]]
+name = "EngineMgr_RunLoop"
+module = "EBOOT"
+address = 0x00475E98
+confidence = "verified"
+source = "T"
+evidence = "Main loop. Calls InputMgr_Update and MeasureFrameTime each frame. Its debug twin of the input stage at 0x00475370 has no direct callers"
+
+[[function]]
+name = "SetTextToken"
+module = "EBOOT"
+address = 0x000DA4D4
+confidence = "verified"
+source = "I:2103,2231"
+evidence = "r3 name r4 value delegates to 002950E4"
+
+[[function]]
+name = "TokenTableUpdate"
+module = "EBOOT"
+address = 0x002950E4
+confidence = "verified"
+source = "I:2103"
+evidence = "SetTextToken target"
+
+[[function]]
+name = "RestartJobChain"
+module = "EBOOT"
+address = 0x0044745C
+confidence = "verified"
+source = "M:75-91"
+evidence = "r31 queue at urgent call returning to 004475DC"
+
+[[function]]
+name = "OpenCachedPackage"
+module = "EBOOT"
+address = 0x0041B334
+confidence = "verified"
+source = "M:96-100,128"
+evidence = "Publishes header via 0041E514"
+
+[[function]]
+name = "PopulatePackageHeader"
+module = "EBOOT"
+address = 0x0041E514
+confidence = "verified"
+source = "M:96-100"
+evidence = "Size precedes decompression state"
+
+[[function]]
+name = "PackageSize"
+module = "EBOOT"
+address = 0x0041DBDC
+confidence = "verified"
+source = "M:131"
+evidence = "r3 package guarded by wait_for_opener"
+
+[[function]]
+name = "PackageBlock"
+module = "EBOOT"
+address = 0x0041DEA4
+confidence = "verified"
+source = "M:132"
+evidence = "r3 package same opener guard"
+
+[[function]]
+name = "ModuleStart"
+module = "GameLogic.sprx"
+address = 0x3000F26C
+confidence = "verified"
+source = "X"
+evidence = "Start descriptor target"
+
+[[function]]
+name = "ModuleStop"
+module = "GameLogic.sprx"
+address = 0x3000F244
+confidence = "verified"
+source = "X"
+evidence = "Stop descriptor target"
+
+[[function]]
+name = "HealthManager_OnMessage"
+aliases = ["HealthOnMessage"]
+module = "GameLogic.sprx"
+address = 0x3054DBE4
+confidence = "verified"
+source = "C:29,171-184"
+evidence = "HealthManager vtable 0x30A34E18 slot +0xC, OPD 0x30A705F4. r3 self r4 message r5 payload. No direct callers. Always ends in the base handler 0x308D3E00"
+
+[[function]]
+name = "UnlockUpgrade"
+module = "GameLogic.sprx"
+address = 0x308F56A4
+confidence = "verified"
+source = "C:30,130-133,S"
+evidence = "r3 id r4 owned. Sends {u32 id, u8 owned} to SkillsManager as 0x3F0. r4 is the new owned state, not a quiet flag. Ignores id 0 and ids above 108"
+
+[[site]]
+name = "SkillsOnMessageSite"
+module = "GameLogic.sprx"
+address = 0x308F9028
+parent = 0x308F88A4
+confidence = "verified"
+source = "C:79-88"
+evidence = "Handles challenge state changes"
+
+[[function]]
+name = "AwardGallery"
+module = "GameLogic.sprx"
+address = 0x308F97E0
+confidence = "verified"
+source = "C:68,112-116"
+evidence = "r3 level r4 difficulty r5 zero in hook"
+
+[[function]]
+name = "AwardVideos"
+module = "GameLogic.sprx"
+address = 0x30427608
+confidence = "verified"
+source = "C:118"
+evidence = "IDs 0 through 18"
+
+[[function]]
+name = "SandZombieOnMessage"
+module = "GameLogic.sprx"
+address = 0x30246A94
+confidence = "verified"
+source = "C:31,U:126-127"
+evidence = "Dry hit early exit"
+
+[[function]]
+name = "SandHeavyOnMessage"
+module = "GameLogic.sprx"
+address = 0x3024B270
+confidence = "verified"
+source = "C:32,U:126-127"
+evidence = "Dry hit early exit"
+
+[[function]]
+name = "SandRefreshAppearance"
+module = "GameLogic.sprx"
+address = 0x30244B70
+confidence = "verified"
+source = "C:34,208-209"
+evidence = "r3 self after wet transition"
+
+[[function]]
+name = "ScorpionEvaluateHit"
+module = "GameLogic.sprx"
+address = 0x307CF3C8
+confidence = "verified"
+source = "C:33,242-253"
+evidence = "r3 self r4 hit"
+
+[[function]]
+name = "ScorpionCountDamage"
+aliases = ["ScorpionNormalHit"]
+module = "GameLogic.sprx"
+address = 0x307CD3F0
+confidence = "verified"
+source = "U:181,D"
+evidence = "Virtual slot 0x100. r3 self r4 amount. Counts damage and starts the next round. The hit itself is 0x304E8268"
+
+[[site]]
+name = "MetroCivilianDamageSite"
+module = "GameLogic.sprx"
+address = 0x306B2150
+parent = 0x306B20C0
+confidence = "verified"
+source = "U:151"
+evidence = "Pool subtraction"
+
+[[function]]
+name = "ParkingFightOnMessage"
+module = "GameLogic.sprx"
+address = 0x302F1658
+confidence = "verified"
+source = "P:9-29"
+evidence = "Roof race after death"
+
+[[function]]
+name = "FrontOnMessage"
+module = "GameLogic.sprx"
+address = 0x3058A1C8
+confidence = "verified"
+source = "L:26,46-60"
+evidence = "Reads level package ID"
+
+[[function]]
+name = "LevelStreamingManager_OnMessage"
+aliases = ["LevelOnMessage"]
+module = "GameLogic.sprx"
+address = 0x307355D4
+confidence = "verified"
+source = "L:27,76-105,S"
+evidence = "Vtable 0x30A38848 slot +0xC. Zone and checkpoint transitions"
+
+[[function]]
+name = "InputOnMessageLeaf"
+module = "GameLogic.sprx"
+address = 0x308431B0
+confidence = "verified"
+source = "I:1655,1803"
+evidence = "Leaf receiver"
+
+[[function]]
+name = "InputOnMessageMid"
+module = "GameLogic.sprx"
+address = 0x30844414
+confidence = "verified"
+source = "I:1656"
+evidence = "Intermediate receiver"
+
+[[function]]
+name = "InputOnMessageBase"
+module = "GameLogic.sprx"
+address = 0x30751CD8
+confidence = "verified"
+source = "I:1657"
+evidence = "Base receiver"
+
+[[function]]
+name = "MapSharedInput"
+module = "GameLogic.sprx"
+address = 0x3075285C
+confidence = "verified"
+source = "I:1876"
+evidence = "Menu bindings"
+
+[[function]]
+name = "MapGameplayInput"
+module = "GameLogic.sprx"
+address = 0x30844A98
+confidence = "verified"
+source = "I:1909,2261"
+evidence = "Gameplay bindings"
+
+[[function]]
+name = "CameraAutoOrientGate"
+module = "GameLogic.sprx"
+address = 0x30877364
+confidence = "verified"
+source = "I:1971"
+evidence = "Tests both lock bytes"
+
+[[function]]
+name = "CameraThirdUpdate"
+module = "GameLogic.sprx"
+address = 0x30878394
+confidence = "verified"
+source = "I:1658,2031"
+evidence = "r3 self f1 dt"
+
+[[function]]
+name = "CameraThirdVariantA"
+module = "GameLogic.sprx"
+address = 0x3089A1BC
+confidence = "verified"
+source = "I:1659"
+evidence = "Calls 30878394"
+
+[[function]]
+name = "CameraHeroThirdUpdate"
+module = "GameLogic.sprx"
+address = 0x3089F674
+confidence = "verified"
+source = "I:1660"
+evidence = "Calls 3089A1BC"
+
+[[function]]
+name = "CameraThirdVariantB"
+module = "GameLogic.sprx"
+address = 0x308FC6C8
+confidence = "verified"
+source = "I:1661"
+evidence = "Calls 30878394"
+
+[[function]]
+name = "CameraThirdVariantC"
+module = "GameLogic.sprx"
+address = 0x3065B16C
+confidence = "verified"
+source = "I:1662"
+evidence = "Calls 308FC6C8"
+
+[[function]]
+name = "CameraCombatUpdate"
+module = "GameLogic.sprx"
+address = 0x308793D8
+confidence = "verified"
+source = "I:1663,2045"
+evidence = "r3 self f1 dt"
+
+[[function]]
+name = "CameraCrawlUpdate"
+module = "GameLogic.sprx"
+address = 0x3087E1D0
+confidence = "verified"
+source = "I:1664,2063"
+evidence = "Writes paired angles in hook"
+
+[[function]]
+name = "CameraFocus_Update"
+module = "GameLogic.sprx"
+address = 0x3088C6EC
+confidence = "verified"
+source = "I:1665,2090,S"
+evidence = "Vtable 0x30A3B670 slot +0x20. Class CameraFocus. Clamps angles"
+aliases = ["CameraFirstUpdate"]
+
+[[function]]
+name = "FreefallCameraFocus_Update"
+module = "GameLogic.sprx"
+address = 0x30373098
+confidence = "verified"
+source = "I:1666,S"
+evidence = "Vtable 0x30A30EE0 slot +0x20. Class FreefallCameraFocus, parent CameraFocus. Calls 3088C6EC"
+aliases = ["CameraFirstVariantA"]
+
+[[function]]
+name = "CameraPreStealthTakedown_Update"
+module = "GameLogic.sprx"
+address = 0x3065A778
+confidence = "verified"
+source = "I:1667,S"
+evidence = "Vtable 0x30A36B60 slot +0x20. Class CameraPreStealthTakedown, parent CameraFocus. Calls 3088C6EC"
+aliases = ["CameraFirstVariantB"]
+
+[[function]]
+name = "HealthBar_Add"
+module = "GameLogic.sprx"
+address = 0x3054AE14
+confidence = "verified"
+source = "G010,W"
+evidence = "Three direct calls, returning to 3054B864, 3054C8C8 and 3054E534. Their callers are the unused wrapper 3054B844, HealthManager_Heal 3054C528 and HealthManager_OnMessage 3054DBE4 (message 0x3F2). Unsigned headroom comparison"
+aliases = ["AddCappedReturnExcess"]
+rust = "24f6a6d"
+
+[[function]]
+name = "HealthManager_ApplyDamage"
+module = "GameLogic.sprx"
+address = 0x3054D5C4
+confidence = "verified"
+source = "G010,S,W"
+evidence = "One caller: message 0x3EC. Adds amount to the damage counter, empties bars from active_bar down, leaves the unabsorbed excess in amount and writes died at +4"
+aliases = ["ApplyDamagePayload"]
+
+[[function]]
+name = "HealthManager_StaticInit"
+module = "GameLogic.sprx"
+address = 0x3054B754
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Module init and fini. Installs the bar vtable at state +0x4 and +0x54. Stays recompiled"
+
+[[function]]
+name = "HealthManager_Ctor"
+module = "GameLogic.sprx"
+address = 0x3054B87C
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Registers one state and stores the instance handle at 0x30A2AF48 and state +0x78. Stays recompiled"
+
+[[function]]
+name = "HealthManager_Create"
+module = "GameLogic.sprx"
+address = 0x3054BBB4
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Class factory, allocates 0x40 bytes. Stays recompiled"
+
+[[function]]
+name = "HealthManager_OnInit"
+module = "GameLogic.sprx"
+address = 0x3054C280
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Vtable 0x30A34E18 slot +0x8. Loads bar limits and applies the health upgrade"
+
+[[function]]
+name = "HealthManager_State1_Update"
+module = "GameLogic.sprx"
+address = 0x3054C8E0
+confidence = "verified"
+source = "G010,S,W"
+evidence = "State row OPD 0x30A705C4. f1 = delta time. Regeneration and overdrive timer"
+
+[[function]]
+name = "HealthManager_ApplyRegenUpgrade"
+module = "GameLogic.sprx"
+address = 0x3054CEB0
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Recomputes regen_base_current from the regeneration upgrade counters"
+
+[[function]]
+name = "HealthManager_State1_Enter"
+module = "GameLogic.sprx"
+address = 0x3054D1BC
+confidence = "verified"
+source = "G010,S,W"
+evidence = "State row OPD 0x30A705D4. Resets delay and regeneration, then ApplyRegenUpgrade"
+
+[[function]]
+name = "HealthManager_SetTotalHealth"
+module = "GameLogic.sprx"
+address = 0x3054D210
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Distributes min(r4, capacity of bars 0 to active_bar) over the bars. One caller: message 0xCFEFCB4D"
+
+[[function]]
+name = "HealthManager_Heal"
+module = "GameLogic.sprx"
+address = 0x3054C528
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Called for messages 0x3EB and 0x3F1. Fills bars from active_bar up through HealthBar_Add. Does nothing when total health is 0"
+aliases = ["HealthPoolUpdate"]
+
+[[function]]
+name = "HealthBar_Subtract"
+module = "GameLogic.sprx"
+address = 0x3054ADD8
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Subtracts r4 from current, floor 0, clears time_since_damage, returns the unabsorbed excess. One caller: ApplyDamage"
+
+[[function]]
+name = "HealthBar_SetCurrent"
+module = "GameLogic.sprx"
+address = 0x3054AE4C
+confidence = "verified"
+source = "G010,S,W"
+evidence = "current = min(r4, limit), returns the excess. Callers: AcceleratedVisionManager_OnMessage, HealthManager_SetTotalHealth, SMUltimate_V34"
+
+[[function]]
+name = "HealthBar_Drain"
+module = "GameLogic.sprx"
+aliases = ["HealthPoolConversion"]
+address = 0x3054AE70
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Subtracts trunc(drain_per_second * f1). Returns 1 when empty and also, with nothing changed, while the freeze guard is set"
+
+[[function]]
+name = "HealthBar_Update"
+module = "GameLogic.sprx"
+address = 0x3054AF48
+confidence = "verified"
+source = "G010,S,W"
+evidence = "Regeneration after regen_delay with a carried fraction. Returns 1 whenever the regeneration step ran, even if current did not change"
+
+[[function]]
+name = "GameplayFrozen_Any"
+module = "GameLogic.sprx"
+address = 0x3072CD8C
+confidence = "inferred"
+source = "G013,W"
+evidence = "Read-only guard used by HealthBar_Drain and HealthBar_Update. Returns 1 if any of the entries in the list at 0x30A998CC has nonzero flags. The name is a proposed meaning"
+
+[[function]]
+name = "CountFrozenEntries"
+module = "GameLogic.sprx"
+address = 0x3077DA7C
+confidence = "inferred"
+source = "G014,W"
+evidence = "Counts nonzero flag words for the guard. The name is a proposed meaning"
+
+[[function]]
+name = "ReadFlagBitOne"
+module = "GameLogic.sprx"
+address = 0x3075D284
+confidence = "verified"
+source = "G014,S"
+rust = "24f6a6d"
+evidence = "u16 at +4 rotated right one then low bit. Two direct callers, both in CutsceneManagerSM2010_V24 0x3084BE94, returning to 3084BF00 and 3084C140"
+
+[[function]]
+name = "IncrementWord350"
+module = "GameLogic.sprx"
+address = 0x3084EFC0
+confidence = "verified"
+source = "G015"
+rust = "24f6a6d"
+evidence = "Non-atomic word increment"
+
+[[function]]
+name = "ReadScalar70"
+module = "GameLogic.sprx"
+address = 0x30861958
+confidence = "verified"
+source = "G016"
+rust = "24f6a6d"
+evidence = "HUDTransitionScreen vtable 0x30A3AC20 slot +0x30. Returns f1. No direct caller: the transfer from 30861844 in the recompiled code is unreachable fall-through after that function returns"
+
+[[function]]
+name = "CopyScalar1D8To90"
+module = "GameLogic.sprx"
+address = 0x3087A820
+confidence = "verified"
+source = "G016"
+rust = "24f6a6d"
+evidence = "CameraAerialAttack vtable 0x30A3B178 slot +0x28. Float conversion through f0"
+
+[[function]]
+name = "AudioMgr_MixerThreadRun"
+module = "EBOOT"
+address = 0x00090010
+confidence = "verified"
+source = "E000,T"
+evidence = "Run slot of the mixer thread vtable 0x005E5530 inside AudioMgr +0x790. Starts the port, loops cellMSSystemSignalSPU, a 1000 us sleep and cellMSSystemGenerateCallbacks until the stop flag, then stops the port"
+aliases = ["AudioPortRunControl"]
+
+[[function]]
+name = "AudioMgr_Destructor"
+module = "EBOOT"
+address = 0x00090194
+confidence = "verified"
+source = "E000,T"
+evidence = "AudioMgr vtable 0x005E5518. Stop flag, thread join, cellMSSystemClose, free of the MultiStream memory, cellAudioPortClose, cellAudioQuit"
+aliases = ["AudioShutdown"]
+
+[[function]]
+name = "AudioMgr_Initialize"
+module = "EBOOT"
+address = 0x00090380
+confidence = "verified"
+source = "E000,T"
+evidence = "cellAudioInit, PortOpen with 8 channels and 8 blocks, GetPortConfig, MultiStream setup, reverb plugin load, then the mixer thread"
+aliases = ["AudioInitialize"]
+
+[[global]]
+name = "VblankCount"
+module = "EBOOT"
+address = 0x007071E4
+confidence = "verified"
+source = "F:60"
+evidence = "u32 shared counter"
+
+[[global]]
+name = "App"
+module = "EBOOT"
+address = 0x0073EC80
+confidence = "verified"
+source = "F:62-64"
+evidence = "AppClock base"
+
+[[global]]
+name = "RawDelta"
+module = "EBOOT"
+address = 0x0073EF50
+confidence = "verified"
+source = "F:63"
+evidence = "f32 App+2D0"
+
+[[global]]
+name = "FrameNumber"
+module = "EBOOT"
+address = 0x0073EF54
+confidence = "verified"
+source = "F:64"
+evidence = "u32 App+2D4"
+
+[[global]]
+name = "MinimumDelta"
+module = "EBOOT"
+address = 0x00474FE4
+confidence = "verified"
+source = "F:65"
+evidence = "f32 seconds"
+
+[[global]]
+name = "EngineInput"
+module = "EBOOT"
+address = 0x0075BB60
+confidence = "verified"
+source = "I:1644"
+evidence = "EngineInput base"
+
+[[global]]
+name = "AudioMgr"
+module = "EBOOT"
+address = 0x0075D260
+confidence = "verified"
+source = "T"
+evidence = "Singleton with vtable 0x005E5518 and sole owner of the cellAudio port. All seven cellAudio imports are called only from 0x00090010, 0x00090194 and 0x00090380. The mixer is Sony MultiStream (cellMS), movies are CRI. EBOOT has no FMOD code"
+
+[[site]]
+name = "ReverbDspPluginElf"
+module = "EBOOT"
+address = 0x00650100
+end = 0x00652B80
+kind = "data"
+confidence = "verified"
+source = "T"
+evidence = "MultiStream DSP plugin SPU image loaded by ReverbMgr_LoadDspPlugin 0x00092860. The port name fmod_dsp is a misnomer"
+
+[[global]]
+name = "TokenTable"
+module = "EBOOT"
+address = 0x007823E0
+confidence = "verified"
+source = "I:1645"
+evidence = "UTF-16BE table"
+
+[[global]]
+name = "StartOpd"
+module = "GameLogic.sprx"
+address = 0x30A5B3C4
+confidence = "verified"
+source = "M:27,X"
+evidence = "Module entry descriptor"
+
+[[global]]
+name = "StopOpd"
+module = "GameLogic.sprx"
+address = 0x30A5B3BC
+confidence = "verified"
+source = "M:28,X"
+evidence = "Stop descriptor"
+
+[[global]]
+name = "GameLogicToc"
+module = "GameLogic.sprx"
+address = 0x30A8C7B0
+confidence = "verified"
+source = "C:35,X"
+evidence = "r2 anchor"
+
+[[global]]
+name = "MessageApi"
+module = "GameLogic.sprx"
+address = 0x30AA5120
+confidence = "verified"
+source = "C:27,376-377"
+evidence = "ptr"
+
+[[global]]
+name = "TimeApi"
+module = "GameLogic.sprx"
+address = 0x30AA5140
+confidence = "verified"
+source = "C:28,378-379"
+evidence = "ptr"
+
+[[global]]
+name = "GraphicsApi"
+module = "GameLogic.sprx"
+address = 0x30AA5164
+confidence = "verified"
+source = "I:1646"
+evidence = "ptr"
+
+[[global]]
+name = "InputApi"
+module = "GameLogic.sprx"
+address = 0x30AA5168
+confidence = "verified"
+source = "I:1647"
+evidence = "ptr"
+
+[[global]]
+name = "InputState"
+module = "GameLogic.sprx"
+address = 0x30A9AA38
+confidence = "verified"
+source = "I:1648"
+evidence = "InputState base"
+
+[[global]]
+name = "CameraEnabled"
+module = "GameLogic.sprx"
+address = 0x30A2AFA8
+confidence = "verified"
+source = "I:1649"
+evidence = "u8"
+
+[[global]]
+name = "InvertY"
+module = "GameLogic.sprx"
+address = 0x30AA6E3C
+confidence = "verified"
+source = "I:1650"
+evidence = "u8"
+
+[[global]]
+name = "InvertX"
+module = "GameLogic.sprx"
+address = 0x30AA6E3D
+confidence = "verified"
+source = "I:1651"
+evidence = "u8"
+
+[[global]]
+name = "HeroHandle"
+module = "GameLogic.sprx"
+address = 0x30A2AF54
+confidence = "verified"
+source = "C:36,143"
+evidence = "u32 opaque identity"
+
+[[global]]
+name = "HealthManagerState"
+module = "GameLogic.sprx"
+address = 0x30A95F70
+confidence = "verified"
+source = "C:181-182,G010,S,W"
+evidence = "Global state of the HealthManager singleton, size 0x94. The port traces its first 22 words after damage. Other classes read and write it directly, so it must stay in guest memory"
+aliases = ["HealthTraceBase"]
+
+[[global]]
+name = "HealthManagerHandle"
+module = "GameLogic.sprx"
+address = 0x30A2AF48
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 handle of the live instance, copied to state +0x78"
+
+[[global]]
+name = "HealthManagerVtable"
+module = "GameLogic.sprx"
+address = 0x30A34E18
+confidence = "verified"
+source = "G010,W"
+evidence = "Six slots. +0x8 OnInit, +0xC OnMessage"
+
+[[global]]
+name = "HealthBarVtable"
+module = "GameLogic.sprx"
+address = 0x30A34E08
+confidence = "verified"
+source = "G010,W"
+evidence = "Two slots, destructor and deleting destructor. Written to every bar at +0x0"
+
+[[global]]
+name = "HealthConfigPrefabId"
+module = "GameLogic.sprx"
+address = 0x30A15E9C
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 resource ID of the HealthConfig, FFFFFFFF when unset"
+
+[[global]]
+name = "DamageTakenTotal"
+module = "GameLogic.sprx"
+address = 0x30AAFD14
+confidence = "verified"
+source = "G010,W"
+evidence = "u32, wrapping sum of every Damage amount. A fatal fall adds FFFFFFFF"
+
+[[global]]
+name = "UpgradeCounts"
+module = "GameLogic.sprx"
+address = 0x30AB9584
+confidence = "verified"
+source = "G010,W"
+evidence = "Pairs {u32 owned, u32 total} at 8 * upgrade ID. HealthManager uses ID 1 at +0x8 and ID 3 at +0x18"
+
+[[global]]
+name = "GameplayFreezeState"
+module = "GameLogic.sprx"
+address = 0x30A997B8
+confidence = "inferred"
+source = "G010,W"
+evidence = "The object itself, not a pointer. HealthBar reads the entry list at +0x114, 8 bytes per entry from +0x11C, count at +0x218. The name is a proposed meaning"
+
+[[global]]
+name = "HudWidgetTable"
+module = "GameLogic.sprx"
+address = 0x30AA0404
+confidence = "verified"
+source = "G010,W"
+evidence = "Pointer to 0xAC-byte widget records. Health messages go to the handle at record 11, only if HudWidgetCount 0x30A24E5C is above 11"
+
+[[global]]
+name = "EntityApi"
+module = "GameLogic.sprx"
+address = 0x30AA515C
+confidence = "verified"
+source = "G010,W"
+evidence = "ptr"
+
+[[global]]
+name = "ResourceApi"
+module = "GameLogic.sprx"
+address = 0x30AA5148
+confidence = "verified"
+source = "G010,W"
+evidence = "ptr"
+
+[[global]]
+name = "Essence"
+module = "GameLogic.sprx"
+address = 0x30AB0424
+confidence = "verified"
+source = "C:37,105"
+evidence = "u32 currency"
+
+[[global]]
+name = "CostumeBits"
+module = "GameLogic.sprx"
+address = 0x30AA6C54
+confidence = "verified"
+source = "C:125-127"
+evidence = "u8 masks AE 39 0D in address order"
+
+[[global]]
+name = "VideoBits"
+module = "GameLogic.sprx"
+address = 0x30AA6C24
+confidence = "verified"
+source = "C:118-121"
+evidence = "u16 FFFF and u8 mask 07 at +2"
+
+[[global]]
+name = "Skills"
+module = "GameLogic.sprx"
+address = 0x30AB4BB8
+confidence = "verified"
+source = "C:67,75"
+evidence = "SkillsManager base"
+
+[[global]]
+name = "SkillsHandle"
+module = "GameLogic.sprx"
+address = 0x30A2B3CC
+confidence = "verified"
+source = "C:67,86"
+evidence = "u32 message recipient"
+
+[[global]]
+name = "RequestedZone"
+module = "GameLogic.sprx"
+address = 0x30AA6BB8
+confidence = "verified"
+source = "L:28,50-55"
+evidence = "u32 save start zone"
+
+[[message]]
+name = "InputTick"
+id = 0xE
+confidence = "verified"
+source = "I:6,1803"
+evidence = "InputManager InputArgs"
+
+[[message]]
+name = "HealthManager.Damage"
+id = 0x3EC
+confidence = "verified"
+source = "C:39,174-177,W"
+evidence = "HealthManager Damage. In: amount. Out: amount = unabsorbed excess, died"
+aliases = ["Damage"]
+
+[[message]]
+name = "HealthManager.EngineMsg_1B"
+id = 0x1B
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload. Reload bar count and limits"
+
+[[message]]
+name = "HealthManager.EngineMsg_76"
+id = 0x76
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload. Reload config and reset regeneration"
+
+[[message]]
+name = "HealthManager.Enable"
+id = 0x3E8
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "HealthManager.Disable"
+id = 0x3E9
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "HealthManager.LoadHealthConfig"
+id = 0x3EA
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 resource ID"
+
+[[message]]
+name = "HealthManager.Heal"
+id = 0x3EB
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 amount. Handled, same case as 0x3F1"
+
+[[message]]
+name = "HealthManager.SetupOverdrivePool"
+id = 0x3ED
+confidence = "verified"
+source = "G010,W"
+evidence = "{u32 limit, u32 drain_per_second}"
+
+[[message]]
+name = "HealthManager.DisableOverdrivePool"
+id = 0x3EE
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "HealthManager.StartOverdrive"
+id = 0x3EF
+confidence = "verified"
+source = "G010,W"
+evidence = "u8 hold. Nonzero stops the continuous drain"
+
+[[message]]
+name = "HealthManager.StopOverdrive"
+id = 0x3F0
+confidence = "verified"
+source = "G010,W"
+evidence = "u8 respect_min_time"
+
+[[message]]
+name = "HealthManager.HealAlt"
+id = 0x3F1
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 amount. No sender found"
+
+[[message]]
+name = "HealthManager.AddOverdriveEnergy"
+id = 0x3F2
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 amount"
+
+[[message]]
+name = "HealthManager.EnableRegenBoost"
+id = 0x3F3
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "HealthManager.DisableRegenBoost"
+id = 0x3F4
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "HealthManager.SetOverdriveMinDuration"
+id = 0x3F5
+confidence = "verified"
+source = "G010,W"
+evidence = "f32 seconds"
+
+[[message]]
+name = "HealthManager.UpgradeChanged"
+id = 0x23B4D9CB
+confidence = "verified"
+source = "G010,W"
+evidence = "{u32 category, u32 id}. 1 health, 3 regeneration. Hash name not recovered"
+
+[[message]]
+name = "HealthManager.FullHeal"
+id = 0x75A343C0
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "HealthManager.GetTotalHealth"
+id = 0x96F2DD1A
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 out. Hash name not recovered"
+
+[[message]]
+name = "HealthManager.SetTotalHealth"
+id = 0xCFEFCB4D
+confidence = "verified"
+source = "G010,W"
+evidence = "u32 total. Hash name not recovered"
+
+[[message]]
+name = "HUDHealth.Update"
+id = 0x7AA2777B
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload. Sent to widget 11 after every health change"
+
+[[message]]
+name = "HUDHealth.SetCriticalHealth"
+id = 0x8D1A8AF6
+confidence = "verified"
+source = "G010,W"
+evidence = "u8, 1 byte. Sent when the critical state flips"
+
+[[message]]
+name = "HUDHealth.SetInstantUpdate"
+id = 0x95F15709
+confidence = "inferred"
+source = "G010,W"
+evidence = "no payload. The name is a dictionary match of the hash"
+
+[[message]]
+name = "Hero.OverdriveModeStart"
+id = 0xF379CD47
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "Hero.OverdriveModeStop"
+id = 0xBF5B33E2
+confidence = "verified"
+source = "G010,W"
+evidence = "no payload"
+
+[[message]]
+name = "Hit"
+id = 0x43CB755E
+confidence = "verified"
+source = "C:40,280"
+evidence = "Hittable Hit"
+
+[[message]]
+name = "ChallengeState"
+id = 0x3EF
+confidence = "verified"
+source = "C:79-88"
+evidence = "SkillsManager ChallengeChange"
+
+[[message]]
+name = "ZoneSoon"
+id = 0x3EF
+confidence = "verified"
+source = "L:27,77"
+evidence = "Level ZoneRequest"
+
+[[message]]
+name = "ZoneEnter"
+id = 0x3EA
+confidence = "verified"
+source = "L:27,77"
+evidence = "Level ZoneRequest"
+
+[[message]]
+name = "PackageLoaded"
+id = 0x1E0CD921
+confidence = "verified"
+source = "L:27,99-105"
+evidence = "Package loaded. The u32 payload is a package ID, not a zone number. Goes to OnPackageLoaded (0x307347EC), see wave2_streaming.md"
+aliases = ["ZoneNext"]
+
+[[message]]
+name = "StartGame"
+id = 0x71CC1D51
+confidence = "verified"
+source = "L:10,26,50,S"
+evidence = "Hash of StartGame. Front u32 package ID"
+aliases = ["StartLevel"]
+
+[[message]]
+name = "ParkingStart"
+id = 0x10ADF418
+confidence = "verified"
+source = "P:9"
+evidence = "ParkingFight start"
+
+[[message]]
+name = "ZoneEntered"
+id = 0x848495D5
+confidence = "verified"
+source = "P:10,17,S"
+evidence = "Hash of ZoneEntered. ParkingFight AreaEnter"
+aliases = ["EnterRoof"]
+
+[[message]]
+name = "CivilianVictim"
+id = 0xEF6B6588
+confidence = "verified"
+source = "U:151"
+evidence = "Metro victim identification"
+
+[[nid]]
+name = "sys_prx_load_module"
+id = 0x26090058
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "sys_prx_start_module"
+id = 0x9F18429D
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "sys_prx_register_library"
+id = 0x42B23552
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "_sys_spu_printf_initialize"
+id = 0x45FE2FCE
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "_sys_spu_printf_finalize"
+id = 0xDD3B27AC
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "sys_spu_image_close"
+id = 0xE0DA8EFD
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "sceNpCommerce2ExecuteStoreBrowse"
+id = 0xEEF51BE0
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "cellSaveDataEnableOverlay"
+id = 0xE7FA820B
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[nid]]
+name = "cellSpursAddUrgentCommand"
+id = 0x17001000
+confidence = "verified"
+source = "M:168-176"
+evidence = "HLE registration"
+
+[[function]]
+name = "cellAudioInit"
+module = "EBOOT"
+address = 0x005ACFD8
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[function]]
+name = "cellAudioPortClose"
+module = "EBOOT"
+address = 0x005ACFF8
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[function]]
+name = "cellAudioPortStop"
+module = "EBOOT"
+address = 0x005AD018
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[function]]
+name = "cellAudioGetPortConfig"
+module = "EBOOT"
+address = 0x005AD038
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[function]]
+name = "cellAudioPortStart"
+module = "EBOOT"
+address = 0x005AD058
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[function]]
+name = "cellAudioQuit"
+module = "EBOOT"
+address = 0x005AD078
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[function]]
+name = "cellAudioPortOpen"
+module = "EBOOT"
+address = 0x005AD098
+confidence = "verified"
+source = "A"
+evidence = "Import stub"
+
+[[job]]
+name = "job_08AD9F6FDEA58043"
+confidence = "verified"
+source = "port/spurs_jobs/job_08AD9F6FDEA58043/spu_recomp.c"
+evidence = "Zero image, no program. Needs no port"
+
+[[job]]
+name = "job_106D6DD68BC02B5F"
+confidence = "verified"
+source = "port/spurs_jobs/job_106D6DD68BC02B5F/spu_recomp.c"
+evidence = "Streaming: zlib inflate of package blocks, role verified (K). Runs while loading"
+
+[[job]]
+name = "job_16900ED71ADEE8FB"
+confidence = "verified"
+source = "port/spurs_jobs/job_16900ED71ADEE8FB/spu_recomp.c"
+evidence = "Particle update, role verified except module type 6 (K). 1.9% of sampled job code"
+
+[[job]]
+name = "job_1744C81F428BDBC3"
+confidence = "verified"
+source = "port/spurs_jobs/job_1744C81F428BDBC3/spu_recomp.c"
+evidence = "Job chain: event plus atomic counter increment, read (J)"
+
+[[job]]
+name = "job_1ED5B24DFAC008C2"
+confidence = "verified"
+source = "port/spurs_jobs/job_1ED5B24DFAC008C2/spu_recomp.c"
+evidence = "Physics: collision between shape pairs, inferred (J)"
+
+[[job]]
+name = "job_2FED1CAA52E7242F"
+confidence = "verified"
+source = "port/spurs_jobs/job_2FED1CAA52E7242F/spu_recomp.c"
+evidence = "Rendering: visibility tests, inferred, four modes read (J). 8.4% of sampled job code"
+
+[[job]]
+name = "job_491C48D07270C793"
+confidence = "verified"
+source = "port/spurs_jobs/job_491C48D07270C793/spu_recomp.c"
+evidence = "Streaming: memory copy in 16 KB pieces, read (J)"
+
+[[job]]
+name = "job_4928F3BBDBAC320E"
+confidence = "verified"
+source = "port/spurs_jobs/job_4928F3BBDBAC320E/spu_recomp.c"
+evidence = "Trail simulation, read, layout only (K)"
+
+[[job]]
+name = "job_5234025349DF0019"
+confidence = "verified"
+source = "port/spurs_jobs/job_5234025349DF0019/spu_recomp.c"
+evidence = "Rendering: RSX command builder, role verified (K). 5.1% of sampled job code"
+
+[[job]]
+name = "job_659A236BCFC590AA"
+confidence = "verified"
+source = "port/spurs_jobs/job_659A236BCFC590AA/spu_recomp.c"
+evidence = "Frame end: countdown, then notify another object. Read, purpose inferred (J)"
+
+[[job]]
+name = "job_84AB28ABEF1E4A21"
+confidence = "verified"
+source = "port/spurs_jobs/job_84AB28ABEF1E4A21/spu_recomp.c"
+evidence = "H:49 profiled hot job, roughly 40 active functions. Skin, transform, cull, pack and draw, role verified (J). 81.2% of sampled job code"
+
+[[job]]
+name = "job_8BA47F484E132159"
+confidence = "verified"
+source = "port/spurs_jobs/job_8BA47F484E132159/spu_recomp.c"
+evidence = "Job chain: atomic store of one word, read (J)"
+
+[[job]]
+name = "job_9811847F86E76455"
+confidence = "verified"
+source = "port/spurs_jobs/job_9811847F86E76455/spu_recomp.c"
+evidence = "Trail geometry and draw, role verified (K)"
+
+[[job]]
+name = "job_989F9A6695EF5333"
+confidence = "verified"
+source = "port/spurs_jobs/job_989F9A6695EF5333/spu_recomp.c"
+evidence = "Sprites from particles, role verified (K). Writes a center and two half axes per sprite. 0.1% of sampled job code"
+
+[[job]]
+name = "job_9FDE3AD8DBE5FF8C"
+confidence = "verified"
+source = "port/spurs_jobs/job_9FDE3AD8DBE5FF8C/spu_recomp.c"
+evidence = "Animation: evaluate a clip into a pose, inferred, output sizes read (J)"
+
+[[job]]
+name = "job_BE9F0B01B96E74CD"
+confidence = "verified"
+source = "port/spurs_jobs/job_BE9F0B01B96E74CD/spu_recomp.c"
+evidence = "Animation: combine poses, inferred, output sizes read (J)"
+
+[[job]]
+name = "job_EF8AAD0D1AE4CB83"
+confidence = "verified"
+source = "port/spurs_jobs/job_EF8AAD0D1AE4CB83/spu_recomp.c"
+evidence = "Zero image, no program. Needs no port"
+
+[[job]]
+name = "job_F65B77DD2E07DE88"
+confidence = "verified"
+source = "port/spurs_jobs/job_F65B77DD2E07DE88/spu_recomp.c"
+evidence = "Rendering: fragment program constants, read (J). 3.4% of sampled job code"
+
+[[job]]
+name = "job_FD5B897D86EC5628"
+confidence = "verified"
+source = "port/spurs_jobs/job_FD5B897D86EC5628/spu_recomp.c"
+evidence = "Rendering: RSX command builder, second variant. Writer, handshake and descriptor verified, draw path read (K)"
+
+[[layout]]
+name = "AppClock"
+confidence = "verified"
+source = "F:62-65"
+min_size = 0x2D8
+fields = [
+  { offset = 0x2D0, name = "raw_seconds", type = "f32" },
+  { offset = 0x2D4, name = "frame", type = "u32" },
+]
+
+[[layout]]
+name = "HeroIdentity"
+confidence = "verified"
+source = "C:36,143"
+min_size = 0x4
+fields = [
+  { offset = 0x0, name = "handle", type = "u32", bits_hex = "invalid=0|FFFFFFFF" },
+]
+
+[[layout]]
+name = "Hit"
+confidence = "verified"
+source = "C:162-167,242-253,280,D"
+size = 0x9C
+evidence = "damage is in and out: receivers write it and senders read it back. result is written by the target. Kind 3A does no damage and is no combo hit. Flag 40 adds bonus to damage, flag 1000 skips the hero scaling"
+fields = [
+  { offset = 0x0, name = "kind", type = "u32", bits_hex = "slam=17|egg=26|none=3A|water_3C=3C|water_44=44|water_45=45" },
+  { offset = 0x18, name = "damage", type = "u32" },
+  { offset = 0x20, name = "position", type = "f32[3]" },
+  { offset = 0x2C, name = "direction", type = "f32[3]" },
+  { offset = 0x44, name = "attacker", type = "u32" },
+  { offset = 0x4C, name = "flags", type = "u32", bits_hex = "add_bonus=40|no_hero_scaling=1000" },
+  { offset = 0x5C, name = "result", type = "u32", bits_hex = "accepted=1|refused=2|ignored=3" },
+  { offset = 0x60, name = "effect", type = "u32" },
+  { offset = 0x90, name = "bonus", type = "u32" },
+]
+
+[[layout]]
+name = "Damage"
+confidence = "verified"
+source = "C:39,177,G010,W"
+min_size = 0x5
+evidence = "amount is in and out. On return it is the damage the bars did not absorb, not the health left"
+fields = [
+  { offset = 0x0, name = "amount", type = "u32", bits_hex = "fatal=FFFFFFFF" },
+  { offset = 0x4, name = "died", type = "u8" },
+]
+
+[[layout]]
+name = "HealthManagerInstance"
+confidence = "verified"
+source = "G010,S,W"
+size = 0x40
+evidence = "Gameplay values are in HealthManagerState, not here"
+fields = [
+  { offset = 0x0, name = "vtable", type = "ptr" },
+  { offset = 0x4, name = "handle", type = "u32" },
+  { offset = 0x10, name = "state_count", type = "u32" },
+  { offset = 0x14, name = "requested_state", type = "u32" },
+  { offset = 0x18, name = "current_state", type = "u16" },
+  { offset = 0x3D, name = "critical_health", type = "u8" },
+]
+
+[[layout]]
+name = "HealthManagerState"
+confidence = "verified"
+source = "G010:3054DBE4,3054D5C4,S,W"
+aliases = ["HealthManager"]
+size = 0x94
+evidence = "At 0x30A95F70. Code loops over bar_count bars but there is room for one: a second would overlap config"
+fields = [
+  { offset = 0x0, name = "bar_count", type = "u32" },
+  { offset = 0x4, name = "bars", type = "HealthBar[1]" },
+  { offset = 0x28, name = "config", type = "HealthConfig" },
+  { offset = 0x44, name = "regen_base_current", type = "u32" },
+  { offset = 0x48, name = "regen_boost", type = "u8" },
+  { offset = 0x4C, name = "active_bar", type = "u32" },
+  { offset = 0x50, name = "overdrive_available", type = "u8" },
+  { offset = 0x54, name = "overdrive_pool", type = "HealthBar" },
+  { offset = 0x78, name = "handle", type = "u32" },
+  { offset = 0x7C, name = "low_health_effect", type = "u8" },
+  { offset = 0x7D, name = "overdrive_active", type = "u8" },
+  { offset = 0x80, name = "overdrive_time", type = "f32" },
+  { offset = 0x84, name = "overdrive_min_time", type = "f32" },
+  { offset = 0x88, name = "overdrive_hold", type = "u8", bits_hex = "continuous_drain=0" },
+  { offset = 0x8C, name = "regen_applied", type = "u32" },
+  { offset = 0x90, name = "overdrive_total_time", type = "f32" },
+]
+
+[[layout]]
+name = "HealthBar"
+confidence = "verified"
+source = "G010:3054AE14,S,W"
+aliases = ["CappedPool"]
+size = 0x24
+fields = [
+  { offset = 0x0, name = "vtable", type = "ptr" },
+  { offset = 0x4, name = "limit", type = "u32" },
+  { offset = 0x8, name = "upgraded_limit", type = "u32" },
+  { offset = 0xC, name = "current", type = "u32" },
+  { offset = 0x10, name = "drain_per_second", type = "u32" },
+  { offset = 0x14, name = "regen_per_second", type = "u32" },
+  { offset = 0x18, name = "time_since_damage", type = "f32" },
+  { offset = 0x1C, name = "regen_delay", type = "f32" },
+  { offset = 0x20, name = "regen_fraction", type = "f32" },
+]
+
+[[layout]]
+name = "HealthConfig"
+confidence = "verified"
+source = "G010,S,W"
+size = 0x1C
+evidence = "Copied only if record_size equals the size the resource call returns"
+fields = [
+  { offset = 0x0, name = "record_size", type = "u32", bits_hex = "expected=1C" },
+  { offset = 0x4, name = "regen_base", type = "u32" },
+  { offset = 0x8, name = "regen_base_upgraded", type = "u32" },
+  { offset = 0xC, name = "critical_regen_multiplier", type = "f32" },
+  { offset = 0x10, name = "critical_threshold", type = "f32" },
+  { offset = 0x14, name = "regen_delay", type = "f32" },
+  { offset = 0x18, name = "boost_multiplier", type = "f32" },
+]
+
+[[layout]]
+name = "SandZombie"
+confidence = "verified"
+source = "C:194-209,U:127,D"
+min_size = 0xF20
+evidence = "health is word 0 of the current stats in the StatBlock at +0x254"
+fields = [
+  { offset = 0x18, name = "state", type = "u16" },
+  { offset = 0x258, name = "health", type = "u32" },
+  { offset = 0xEAC, name = "wet_seconds", type = "f32" },
+  { offset = 0xF1C, name = "flags", type = "u32", bits_hex = "wet=80000000" },
+]
+
+[[layout]]
+name = "SandHeavy"
+confidence = "verified"
+source = "C:194-209,U:127,D"
+min_size = 0xA39
+evidence = "health is word 0 of the current stats in the StatBlock at +0x254"
+fields = [
+  { offset = 0x18, name = "state", type = "u16" },
+  { offset = 0x258, name = "health", type = "u32" },
+  { offset = 0x550, name = "flags", type = "u32", bits_hex = "wet_set=2000" },
+  { offset = 0xA34, name = "wet_seconds", type = "f32" },
+  { offset = 0xA38, name = "wet", type = "u8" },
+]
+
+[[layout]]
+name = "Scorpion"
+confidence = "verified"
+source = "C:231-269,U:181-182,D"
+min_size = 0x1338
+evidence = "uncounted: takes health but answers 2 and does not count towards the round. unit_multiplier: damage is not divided. shield, earlier step_gate, refuses hits, but a hit worth all his health passes it"
+fields = [
+  { offset = 0x528, name = "part_config_ref", type = "ptr" },
+  { offset = 0x564, name = "health", type = "u32" },
+  { offset = 0x570, name = "next_state", type = "u32" },
+  { offset = 0x1290, name = "state", type = "u32", bits_hex = "uncounted=80000000|unit_multiplier=01000000|counter_used=00800000|refuse=00020000" },
+  { offset = 0x1294, name = "health_config_ref", type = "ptr" },
+  { offset = 0x1298, name = "round", type = "u32" },
+  { offset = 0x12AC, name = "used", type = "u32" },
+  { offset = 0x1334, name = "flags", type = "u32", bits_hex = "shield=00400000|egg_test=08000000|step_branch=10000000" },
+]
+
+[[layout]]
+name = "ScorpionPartConfig"
+confidence = "verified"
+source = "C:246,D"
+min_size = 0xA4
+evidence = "The damage is divided by this value, unsigned. Earlier name of the field: multiplier"
+fields = [
+  { offset = 0xA0, name = "damage_divisor", type = "u32" },
+]
+
+[[layout]]
+name = "ScorpionHealthConfig"
+confidence = "verified"
+source = "C:232"
+min_size = 0x18
+fields = [
+  { offset = 0x14, name = "full", type = "u32" },
+]
+
+[[layout]]
+name = "ScorpionVtable"
+confidence = "verified"
+source = "U:181,D"
+min_size = 0x104
+evidence = "Slot 0x100 counts damage. Earlier name of the field: normal_hit"
+fields = [
+  { offset = 0x100, name = "count_damage", type = "opd" },
+]
+
+[[layout]]
+name = "SkillsManager"
+confidence = "verified"
+source = "C:67-88,109,137"
+min_size = 0x4A2C
+fields = [
+  { offset = 0x870, name = "challenges", type = "Challenge[180]" },
+  { offset = 0x4A24, name = "count", type = "u32" },
+  { offset = 0x4A28, name = "completed", type = "u32" },
+]
+
+[[layout]]
+name = "Challenge"
+confidence = "verified"
+source = "C:70-81"
+size = 0x40
+fields = [
+  { offset = 0x0, name = "kind", type = "u32", bits_hex = "counter=0" },
+  { offset = 0x8, name = "state", type = "u32", bits_hex = "complete=2" },
+  { offset = 0x30, name = "target", type = "u32", bits_hex = "unused=FFFFFFFF" },
+  { offset = 0x34, name = "progress", type = "u32" },
+]
+
+[[layout]]
+name = "ChallengeChange"
+confidence = "verified"
+source = "C:82-88"
+size = 0xC
+fields = [
+  { offset = 0x0, name = "id", type = "u32" },
+  { offset = 0x4, name = "state", type = "u32", bits_hex = "award=2" },
+  { offset = 0x8, name = "flags", type = "u8", bits_hex = "quiet_both_records=2" },
+]
+
+[[layout]]
+name = "LevelStreamingManager"
+confidence = "verified"
+source = "L:64-70,S"
+aliases = ["Level"]
+size = 0xDA4
+evidence = "Zone records start at +0x1C: 20 records of 0x9C bytes end at the count. The +0x30 base in level_warp.cpp is 0x14 bytes into the same records"
+fields = [
+  { offset = 0x1C, name = "zones", type = "Zone[20]" },
+  { offset = 0xC4C, name = "count", type = "u32" },
+  { offset = 0xC50, name = "current_zone", type = "u32" },
+  { offset = 0xC54, name = "previous_zone", type = "u32" },
+]
+
+[[layout]]
+name = "Zone"
+confidence = "verified"
+source = "L:64-70,S"
+size = 0x9C
+evidence = "Offsets from the record start at +0x1C. The meaning of id is inferred"
+fields = [
+  { offset = 0x0, name = "id", type = "u32" },
+  { offset = 0x4, name = "area_count", type = "u32" },
+  { offset = 0x8, name = "areas", type = "u32[5]" },
+  { offset = 0x1C, name = "handle", type = "u32" },
+  { offset = 0x20, name = "action_count", type = "u32" },
+  { offset = 0x24, name = "actions", type = "ZoneAction[10]" },
+]
+
+[[layout]]
+name = "ZoneAction"
+confidence = "verified"
+source = "L:63-70"
+size = 0xC
+fields = [
+  { offset = 0x0, name = "package", type = "u32" },
+  { offset = 0x4, name = "action", type = "u32" },
+  { offset = 0x8, name = "slot", type = "u8" },
+]
+
+[[layout]]
+name = "ZoneRequest"
+confidence = "verified"
+source = "L:76-105"
+min_size = 0x4
+fields = [
+  { offset = 0x0, name = "zone", type = "u32" },
+]
+
+[[layout]]
+name = "ParkingFight"
+confidence = "verified"
+source = "P:16-20"
+min_size = 0x6C
+fields = [
+  { offset = 0x14, name = "state", type = "u32", bits_hex = "waiting=0" },
+  { offset = 0x68, name = "roof_area", type = "u32" },
+]
+
+[[layout]]
+name = "AreaEnter"
+confidence = "verified"
+source = "P:17"
+min_size = 0x8
+fields = [
+  { offset = 0x4, name = "area", type = "u32" },
+]
+
+[[layout]]
+name = "MessageApi"
+confidence = "verified"
+source = "C:376-377,W"
+min_size = 0x58
+evidence = "Slot names are proposed. The third argument of a send is r5, r4 is always 0"
+fields = [
+  { offset = 0x0, name = "send", type = "opd" },
+  { offset = 0x28, name = "send_alt", type = "opd" },
+  { offset = 0x54, name = "get_config", type = "opd" },
+]
+
+[[layout]]
+name = "TimeApi"
+confidence = "verified"
+source = "C:378-379,W"
+min_size = 0x40
+fields = [
+  { offset = 0x1C, name = "get_delta", type = "opd" },
+  { offset = 0x38, name = "set_scale", type = "opd" },
+  { offset = 0x3C, name = "get_scale", type = "opd" },
+]
+
+[[layout]]
+name = "AudioMgr"
+confidence = "verified"
+source = "T"
+min_size = 0x7EC
+fields = [
+  { offset = 0x0, name = "vtable", type = "ptr" },
+  { offset = 0x4, name = "speaker_mode", type = "u32" },
+  { offset = 0x788, name = "port", type = "u32" },
+  { offset = 0x78C, name = "mix_blocks", type = "u32" },
+  { offset = 0x790, name = "mixer_thread", type = "ThreadObject" },
+  { offset = 0x7E8, name = "multistream_memory", type = "ptr" },
+]
+
+[[layout]]
+name = "GraphicsApi"
+confidence = "verified"
+source = "I:2450"
+min_size = 0xC4
+fields = [
+  { offset = 0xC0, name = "set_token", type = "opd" },
+]
+
+[[layout]]
+name = "Descriptor"
+confidence = "verified"
+source = "I:2450-2452"
+size = 0x8
+fields = [
+  { offset = 0x0, name = "entry", type = "ptr" },
+  { offset = 0x4, name = "toc", type = "ptr" },
+]
+
+[[layout]]
+name = "EngineInput"
+confidence = "verified"
+source = "I:1644,1959"
+min_size = 0x60
+fields = [
+  { offset = 0x34, name = "current", type = "ptr" },
+  { offset = 0x38, name = "previous", type = "ptr" },
+  { offset = 0x3C, name = "count", type = "u32" },
+  { offset = 0x5C, name = "active_mask", type = "u32", bits_hex = "camera=10" },
+]
+
+[[layout]]
+name = "TokenTable"
+confidence = "verified"
+source = "I:1645,2192-2199"
+min_size = 0x8008
+fields = [
+  { offset = 0x4, name = "count", type = "u32" },
+  { offset = 0x8, name = "names", type = "Token[64]" },
+  { offset = 0x4008, name = "values", type = "Token[64]" },
+]
+
+[[layout]]
+name = "Token"
+confidence = "verified"
+source = "I:1645"
+size = 0x100
+fields = [
+  { offset = 0x0, name = "text", type = "u16[128]" },
+]
+
+[[layout]]
+name = "InputState"
+confidence = "verified"
+source = "I:1648"
+min_size = 0xC
+fields = [
+  { offset = 0x0, name = "per_player", type = "u32" },
+  { offset = 0x4, name = "players", type = "u32" },
+  { offset = 0x8, name = "array", type = "ptr" },
+]
+
+[[layout]]
+name = "PlayerInput"
+confidence = "verified"
+source = "I:1848-1852"
+min_size = 0x10
+fields = [
+  { offset = 0x8, name = "flags", type = "u32", bits_hex = "disabled=2" },
+  { offset = 0xC, name = "entries", type = "ptr" },
+]
+
+[[layout]]
+name = "InputArgs"
+confidence = "verified"
+source = "I:1817-1840"
+min_size = 0x1C
+fields = [
+  { offset = 0x4, name = "count", type = "u32" },
+  { offset = 0x10, name = "pad_current_pp", type = "ptr" },
+  { offset = 0x18, name = "logic_current", type = "ptr" },
+]
+
+[[layout]]
+name = "LogicEntry"
+confidence = "verified"
+source = "I:1788-1792"
+size = 0x30
+fields = [
+  { offset = 0x28, name = "mask", type = "u32" },
+  { offset = 0x2C, name = "flags", type = "u16", bits_hex = "forced_or_locked=0C00" },
+]
+
+[[layout]]
+name = "CameraThird"
+confidence = "verified"
+source = "I:1971-2008"
+min_size = 0x2BF
+fields = [
+  { offset = 0x1F8, name = "min_pitch", type = "f32" },
+  { offset = 0x1FC, name = "max_pitch", type = "f32" },
+  { offset = 0x224, name = "cooldown_default", type = "f32" },
+  { offset = 0x274, name = "yaw", type = "f32" },
+  { offset = 0x278, name = "pitch", type = "f32" },
+  { offset = 0x280, name = "yaw_velocity", type = "f32" },
+  { offset = 0x284, name = "pitch_velocity", type = "f32" },
+  { offset = 0x298, name = "cooldown", type = "f32" },
+  { offset = 0x2BC, name = "auto_align", type = "u8" },
+  { offset = 0x2BE, name = "lock", type = "u8" },
+]
+
+[[layout]]
+name = "CameraCombat"
+confidence = "verified"
+source = "I:2009-2012"
+min_size = 0x338
+fields = [
+  { offset = 0x0, name = "base", type = "CameraThird" },
+  { offset = 0x2D8, name = "reset_a", type = "f32" },
+  { offset = 0x2DC, name = "reset_b", type = "f32" },
+  { offset = 0x330, name = "live_a", type = "f32" },
+  { offset = 0x334, name = "live_b", type = "f32" },
+]
+
+[[layout]]
+name = "CameraThirdVtable"
+confidence = "verified"
+source = "I:2006"
+min_size = 0x70
+fields = [
+  { offset = 0x68, name = "follow_check_a", type = "opd" },
+  { offset = 0x6C, name = "follow_check_b", type = "opd" },
+]
+
+[[layout]]
+name = "CameraCrawl"
+confidence = "verified"
+source = "I:2063-2068"
+min_size = 0x1AC
+fields = [
+  { offset = 0x194, name = "yaw", type = "f32" },
+  { offset = 0x198, name = "pitch", type = "f32" },
+  { offset = 0x19C, name = "yaw_copy", type = "f32" },
+  { offset = 0x1A0, name = "pitch_copy", type = "f32" },
+  { offset = 0x1A8, name = "reset_scalar", type = "f32" },
+]
+
+[[layout]]
+name = "CameraFocus"
+confidence = "verified"
+source = "I:2090-2092,S"
+aliases = ["CameraFirst"]
+size = 0x2EC
+evidence = "Base of FreefallCameraFocus and CameraPreStealthTakedown"
+fields = [
+  { offset = 0x254, name = "yaw", type = "f32" },
+  { offset = 0x258, name = "pitch", type = "f32" },
+]
+
+[[layout]]
+name = "Package"
+confidence = "verified"
+source = "M:96-116"
+min_size = 0x170
+fields = [
+  { offset = 0x4, name = "path_prefix", type = "u8[16]" },
+  { offset = 0x10C, name = "size", type = "u32" },
+  { offset = 0x110, name = "compressed", type = "u8" },
+  { offset = 0x13C, name = "table_a", type = "u32" },
+  { offset = 0x140, name = "table_b", type = "u32" },
+  { offset = 0x16C, name = "inflate_state", type = "u32" },
+]
+
+[[layout]]
+name = "JobQueue"
+confidence = "verified"
+source = "M:75-91"
+min_size = 0x38
+fields = [
+  { offset = 0x10, name = "chain", type = "ptr" },
+  { offset = 0x34, name = "finished_lists", type = "u32" },
+]
+
+[[layout]]
+name = "StackFrame"
+confidence = "verified"
+source = "L:87"
+min_size = 0x18
+fields = [
+  { offset = 0x4, name = "backchain_low", type = "u32" },
+  { offset = 0x14, name = "saved_lr_low", type = "u32" },
+]
+
+[[function]]
+name = "SkillsOnMessage"
+module = "GameLogic.sprx"
+address = 0x308F88A4
+confidence = "verified"
+source = "G017,S"
+evidence = "SkillsManager vtable 0x30A3C168 slot +0xC. Contains 308F9028 identified in C:79"
+
+[[function]]
+name = "MetroCivilianDamage"
+module = "GameLogic.sprx"
+address = 0x306B20C0
+confidence = "verified"
+source = "analysis/gl/GameLogic_functions.json,D"
+class = "Scorp070MetroLinesControl"
+evidence = "r3 self r4 payload, damage at +4, what is left is written to +8. No attacker check: the sender decides who hurts the metro. Contains 306B2150 identified in U:151"

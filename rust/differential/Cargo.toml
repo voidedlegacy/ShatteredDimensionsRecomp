@@ -1,0 +1,10 @@
+[package]
+name = "differential"
+description = "Runs Rust replacements and the recompiled originals on the same inputs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+shattered_core = { path = "../shattered_core" }
