@@ -7,7 +7,7 @@ namespace {
  * holds a fan-out that calls each in registration order (stop in reverse);
  * with none it stays null. Registration normally happens in static
  * constructors, before main, so the lock only guards unusual late callers. */
-constexpr std::size_t kMaxRegistrants = 8;
+constexpr std::size_t kMaxRegistrants = 16;
 
 template <typename Fn> struct Fanout {
     Fn fn[kMaxRegistrants]{};

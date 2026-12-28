@@ -4,6 +4,7 @@
 !README.md
 !patches/
 !patches/ps3recomp.patch
+!patches/ps3recomp-vulkan.patch
 !port/
 !port/*.cpp
 !port/*.c
@@ -11,6 +12,7 @@
 !port/*.mm
 !port/*.py
 !port/*.sh
+!port/app.manifest
 !port/CMakeLists.txt
 !port/cmake/
 !port/cmake/*.cmake

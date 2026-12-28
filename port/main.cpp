@@ -65,6 +65,9 @@
 #include "guest_arena.h"   /* the 4 GB aligned guest arena, see alloc_guest_vm */
 #endif
 
+#if defined(PORT_SDL2)
+#include "app_sdl2.h"
+#endif
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>   /* the main thread's run loop, see run_guest */
 #include <pthread.h>
@@ -260,6 +263,9 @@ static DWORD WINAPI frame_clock(LPVOID)
     int rsx_ok = (rsx_backend_init(WINDOW_WIDTH, WINDOW_HEIGHT, title) == 0);
     fprintf(stderr, "[rsx] %s backend init %s\n", RSX_BACKEND_NAME,
             rsx_ok ? "OK -- window open" : "FAILED");
+#if defined(PORT_SDL2)
+    if (!rsx_ok) port_sdl2_no_graphics();
+#endif
 
     unsigned  last_flip = 0;
     /* Microseconds: a 16 ms beat is 62.5 Hz, and the title times itself by it. */
@@ -468,6 +474,14 @@ static int run_guest(uint32_t entry, uint32_t stack_top)
     pthread_join(th, nullptr);
     return g.rc;
 }
+#elif defined(PORT_SDL2)
+/* The same on Linux and Windows: the main thread has the window (app_sdl2.cpp). */
+static int run_guest(uint32_t entry, uint32_t stack_top)
+{
+    static uint32_t at[2];
+    at[0] = entry; at[1] = stack_top;
+    return port_sdl2_run([](void*) { return ppu_run(at[0], at[1]); }, nullptr);
+}
 #else
 static int run_guest(uint32_t entry, uint32_t stack_top) { return ppu_run(entry, stack_top); }
 #endif
@@ -581,6 +595,13 @@ int main(int argc, char** argv)
         app_argv[0] = argv[0]; app_argv[1] = app_eboot.data(); app_argv[2] = nullptr;
         argv = app_argv; argc = 2;
     }
+#endif
+#if defined(PORT_SDL2)
+    static std::string sdl_elf;
+    static char* sdl_argv[3];
+    if (!port_sdl2_setup(argc, argv, sdl_elf)) return 2;
+    sdl_argv[0] = argv[0]; sdl_argv[1] = sdl_elf.data(); sdl_argv[2] = nullptr;
+    argv = sdl_argv; argc = 2;
 #endif
     if (argc < 2) {
         printf("usage: %s <PPU ELF>\n", argv[0]);

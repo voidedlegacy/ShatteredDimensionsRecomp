@@ -54,9 +54,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#ifndef _WIN32
 #include <pthread.h>
+#endif
 #include <thread>
-#include <unistd.h>
 #include <vector>
 #if __has_include(<SDL2/SDL.h>)
 #include <SDL2/SDL.h>
@@ -680,7 +681,7 @@ const struct Function {
  * comes from the thread here. SDL only takes what the thread has ready. */
 std::atomic<bool> rust_audio{false};       /* set before the guest starts */
 std::atomic<bool> audio_running{false};
-pthread_t audio_thread;
+std::thread audio_thread;
 
 void print_audio()
 {
@@ -694,7 +695,7 @@ void print_audio()
             blocks ? (uint32_t)vm_read64(VM_AUDIO_BASE + 0x100000u) : 0u, (double)shattered_audio_take_peak());
 }
 
-void* audio_pump(void*)
+void audio_pump()
 {
 #if defined(__APPLE__)
     pthread_setname_np("port rust audio");
@@ -706,7 +707,6 @@ void* audio_pump(void*)
         const uint64_t wait = shattered_audio_pump(&memory, (uint64_t)std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
         if (wait) std::this_thread::sleep_for(std::chrono::nanoseconds(wait));
     }
-    return nullptr;
 }
 
 #if RUST_AUDIO_SDL
@@ -747,7 +747,9 @@ uint32_t audio_init()
     if (result) return result;
     audio_open();
     audio_running = true;
-    if (pthread_create(&audio_thread, nullptr, audio_pump, nullptr) != 0) {
+    try {
+        audio_thread = std::thread(audio_pump);
+    } catch (...) {
         fprintf(stderr, "[rust audio] no thread: the runtime's own is used\n");
         audio_running = false;
         audio_close();
@@ -760,7 +762,7 @@ uint32_t audio_init()
 }
 uint32_t audio_quit()
 {
-    if (audio_running.exchange(false)) pthread_join(audio_thread, nullptr);
+    if (audio_running.exchange(false) && audio_thread.joinable()) audio_thread.join();
     audio_close();
     print_audio();
     const uint32_t result = shattered_audio_quit();
@@ -826,15 +828,14 @@ void print_stats()
     if (rust_audio) print_audio();
 }
 
-void* stats_thread(void* seconds)
+void stats_thread(int seconds)
 {
 #if defined(__APPLE__)
     pthread_setname_np("port rust stats");
 #elif defined(__linux__)
     pthread_setname_np(pthread_self(), "port rust stats");   /* 15 characters, the most there can be */
 #endif
-    for (;;) { sleep((unsigned)(uintptr_t)seconds); print_stats(); }
-    return nullptr;
+    for (;;) { std::this_thread::sleep_for(std::chrono::seconds(seconds)); print_stats(); }
 }
 
 /* ---- checks ------------------------------------------------------------- */
@@ -1486,15 +1487,14 @@ void print_spurs()
     }
 }
 
-void* spurs_stats_thread(void* seconds)
+void spurs_stats_thread(int seconds)
 {
 #if defined(__APPLE__)
     pthread_setname_np("port rust spurs");
 #elif defined(__linux__)
     pthread_setname_np(pthread_self(), "port rust spurs");
 #endif
-    for (;;) { sleep((unsigned)(uintptr_t)seconds); print_spurs(); }
-    return nullptr;
+    for (;;) { std::this_thread::sleep_for(std::chrono::seconds(seconds)); print_spurs(); }
 }
 
 void start_spurs()
@@ -1533,10 +1533,7 @@ void start_spurs()
     ps3_spurs_set_rust_dispatch(spurs_dispatch);
     const char* const log = getenv("PORT_RUST_SPURS_LOG");
     const int seconds = log ? atoi(log) == 1 ? 10 : atoi(log) : 0;
-    if (seconds > 0) {
-        pthread_t t;
-        if (!pthread_create(&t, nullptr, spurs_stats_thread, (void*)(uintptr_t)seconds)) pthread_detach(t);
-    }
+    if (seconds > 0) std::thread(spurs_stats_thread, seconds).detach();
 }
 
 void start(const char*)
@@ -1549,7 +1546,7 @@ void start(const char*)
     counting = seconds > 0 || mode == Mode::Check;
     fprintf(stderr, "[rust] %d functions replaced, mode: %s\n", (int)kFunctions,
             mode == Mode::Rust ? "Rust" : mode == Mode::Recompiled ? "recompiled" : "check");
-    if (seconds > 0) { pthread_t t; pthread_create(&t, nullptr, stats_thread, (void*)(uintptr_t)seconds); pthread_detach(t); }
+    if (seconds > 0) std::thread(stats_thread, seconds).detach();
     start_spurs();
 }
 void stop()

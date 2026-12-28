@@ -11,6 +11,10 @@ project(ShatteredPort
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE "PortO1")
 endif()
+if(WIN32)
+  # Imported libraries do not know "PortO1". Never their Debug ones: those need another C runtime.
+  set(CMAKE_MAP_IMPORTED_CONFIG_PORTO1 Release RelWithDebInfo "")
+endif()
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_STANDARD 20)
@@ -396,6 +400,23 @@ add_dependencies(shattered_rust shattered_rust_build)
 message(STATUS "Lifted sources:  ${RECOMP_SOURCE_COUNT} file(s)")
 
 # ---------------------------------------------------------------------------
+# Linux and Windows: SDL2 and Vulkan
+# ---------------------------------------------------------------------------
+# macOS has files of its own for the window, the menus and the setup. Elsewhere
+# app_sdl2.cpp, input_sdl2.cpp and platform_sdl2.cpp do that, with
+# patches/ps3recomp-vulkan.patch in the toolkit.
+if(NOT APPLE)
+    option(PORT_SDL2 "The window, input and setup of a game to play (OFF: the bare runner)" ON)
+    if(PORT_SDL2)
+        set(PS3RECOMP_RSX_VULKAN ON CACHE BOOL "The renderer PORT_SDL2 needs" FORCE)
+        file(STRINGS "${PS3RECOMP_DIR}/libs/video/rsx_vulkan_backend.h" _host_window REGEX "RSX_VULKAN_HOST_WINDOW")
+        if(NOT _host_window)
+            message(FATAL_ERROR "patches/ps3recomp-vulkan.patch is not applied to ${PS3RECOMP_DIR}. port/build_portable.py does that.")
+        endif()
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
 # ps3recomp runtime library
 # ---------------------------------------------------------------------------
 # Built from source as a subdirectory rather than imported as a prebuilt
@@ -511,6 +532,9 @@ add_executable(${PROJECT_NAME}
     port_extension.cpp
     frame_rate.cpp
     rust_hooks.cpp
+    input_core.cpp
+    input_hooks.cpp
+    cheats.cpp
     ${PS3RECOMP_SCAFFOLD}
     ${HLE_NID_TABLE}
     ${RECOMP_SOURCES}
@@ -545,16 +569,52 @@ if(APPLE)
   set_source_files_properties(app_setup.mm input_map.mm button_art.mm picture_menu.mm cheats.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_link_libraries(${PROJECT_NAME} PRIVATE "-framework AppKit" "-framework Carbon" "-framework CoreText")
 endif()
+if(PORT_SDL2)
+  target_sources(${PROJECT_NAME} PRIVATE app_sdl2.cpp input_sdl2.cpp platform_sdl2.cpp)
+  target_compile_definitions(${PROJECT_NAME} PRIVATE PORT_SDL2)
+  set(PLATFORM_LIB "${RUST_TARGET_DIR}/${RUST_PROFILE_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}shattered_platform${CMAKE_STATIC_LIBRARY_SUFFIX}")
+  file(GLOB_RECURSE PLATFORM_SOURCES CONFIGURE_DEPENDS "${RUST_ROOT}/rust/shattered_platform/src/*.rs")
+  add_custom_command(
+      OUTPUT "${PLATFORM_LIB}"
+      COMMAND "${CMAKE_COMMAND}" -E env ${RUST_ENV}
+              "${CARGO_EXECUTABLE}" build --offline --locked ${RUST_PROFILE_ARGS}
+              --package shattered_platform --manifest-path "${RUST_ROOT}/Cargo.toml"
+      COMMAND "${CMAKE_COMMAND}" -E touch "${PLATFORM_LIB}"
+      DEPENDS ${PLATFORM_SOURCES} "${RUST_ROOT}/Cargo.toml" "${RUST_ROOT}/Cargo.lock"
+              "${RUST_ROOT}/rust/shattered_platform/Cargo.toml"
+      COMMENT "Building the Rust code for the window and the folders"
+      VERBATIM)
+  add_custom_target(shattered_platform_build DEPENDS "${PLATFORM_LIB}")
+  add_dependencies(${PROJECT_NAME} shattered_platform_build)
+  target_link_libraries(${PROJECT_NAME} PRIVATE "${PLATFORM_LIB}")
+  # SDL2 is required here. Its include folder goes to the files that use it only.
+  if(TARGET SDL2::SDL2)
+    set(_sdl2_include "$<TARGET_PROPERTY:SDL2::SDL2,INTERFACE_INCLUDE_DIRECTORIES>")
+  elseif(SDL2_FOUND)
+    set(_sdl2_include "${SDL2_INCLUDE_DIRS}")
+  else()
+    message(FATAL_ERROR "SDL2 not found. Pass its folder with -DCMAKE_PREFIX_PATH.")
+  endif()
+  set_source_files_properties(app_sdl2.cpp input_sdl2.cpp platform_sdl2.cpp PROPERTIES
+      INCLUDE_DIRECTORIES "${RUST_ROOT}/rust/shattered_platform/include;${PS3RECOMP_VULKAN_INCLUDE_DIR};${_sdl2_include}")
+  if(WIN32)
+    # UTF-8 as the code page, long paths, sharp pixels.
+    target_sources(${PROJECT_NAME} PRIVATE app.manifest)
+    target_link_libraries(${PROJECT_NAME} PRIVATE shell32 ole32 ws2_32 userenv ntdll bcrypt advapi32 synchronization)
+  endif()
+endif()
 option(PORT_LEVEL_WARP "Test builds: start any level and zone (testing/level_warp.cpp)" OFF)
 if(PORT_LEVEL_WARP)
   target_sources(${PROJECT_NAME} PRIVATE testing/level_warp.cpp testing/stream_probe.cpp testing/send_probe.cpp)
   set_source_files_properties(main.cpp PROPERTIES COMPILE_DEFINITIONS PORT_LEVEL_WARP)
 endif()
-option(PORT_CHEATS_MENU "Build the testing cheats (cheats.mm) in" ON)
+option(PORT_CHEATS_MENU "Build the testing cheats (cheats.cpp) in" ON)
 if(NOT PORT_CHEATS_MENU)
   get_target_property(_srcs ${PROJECT_NAME} SOURCES)
-  list(REMOVE_ITEM _srcs cheats.mm)
+  list(REMOVE_ITEM _srcs cheats.mm cheats.cpp)
   set_target_properties(${PROJECT_NAME} PROPERTIES SOURCES "${_srcs}")
+elseif(PORT_SDL2)
+  set_property(SOURCE app_sdl2.cpp APPEND PROPERTY COMPILE_DEFINITIONS PORT_CHEATS_MENU)
 endif()
 
 # The lifted SPU sources use bare #include "spu_context.h". Scope that include
@@ -619,7 +679,14 @@ endif()
 # ---------------------------------------------------------------------------
 # Compiler-specific flags
 # ---------------------------------------------------------------------------
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # clang-cl: the options below in its spelling. -Wall would be every warning.
+    target_compile_options(${PROJECT_NAME} PRIVATE
+        /W3 -Wno-unused-parameter /clang:-fno-strict-aliasing /clang:-fwrapv
+        $<$<NOT:$<CONFIG:Debug,Release,RelWithDebInfo,MinSizeRel>>:/clang:-O1>
+    )
+    target_compile_definitions(${PROJECT_NAME} PRIVATE _CRT_SECURE_NO_WARNINGS)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(${PROJECT_NAME} PRIVATE
         -Wall -Wextra -Wno-unused-parameter
         -fno-strict-aliasing
@@ -660,7 +727,10 @@ endif()
 #     default; a PPC fmadd is spelt as one where the lifter means one.
 #   - /bigobj on MSVC. A single lifted file routinely passes the 65,536-section
 #     limit of the default object format.
-if(MSVC)
+if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    set_source_files_properties(${RECOMP_SOURCES} PROPERTIES
+        COMPILE_OPTIONS "/w;/bigobj;/clang:-ffp-contract=off")
+elseif(MSVC)
     set_source_files_properties(${RECOMP_SOURCES} PROPERTIES
         COMPILE_OPTIONS "/w;/bigobj")
 else()

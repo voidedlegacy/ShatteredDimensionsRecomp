@@ -158,7 +158,7 @@ struct Dummy {
 };
 Dummy& me(void* user) { return *static_cast<Dummy*>(user); }
 
-/* All 45 callbacks. The ones without a use here only have to be there. */
+/* All 46 callbacks. The ones without a use here only have to be there. */
 void fill(Dummy& d)
 {
     rsx_draw_backend& t = d.table;
@@ -230,6 +230,7 @@ void fill(Dummy& d)
     t.draw_reserved = [](void*, u32, u32, u32) {};
     t.bind_vs_constant_rows = [](void*, const void*, u32, const u64*) {};
     t.render_scale2 = [](void*) -> u32 { return 3; };
+    t.depth_tail_as_color = [](void*, u32, u32, u32, u32, u32, u32) -> u32 { return 0; };
 }
 
 /* ---- the engine ------------------------------------------------------------------- */
@@ -388,7 +389,12 @@ void test_caps()
     const auto always = [](size_t i) { return i == offsetof(rsx_draw_backend, init) / sizeof(void*) || i == offsetof(rsx_draw_backend, shutdown) / sizeof(void*); };
     /* Shortcuts around draw and bind_vs_constants, which the pass-through takes
      * whole: it never offers them, and the engine draws without. */
-    const auto never = [](size_t i) { return i == offsetof(rsx_draw_backend, draw_reserve) / sizeof(void*) || i == offsetof(rsx_draw_backend, draw_reserved) / sizeof(void*) || i == offsetof(rsx_draw_backend, bind_vs_constant_rows) / sizeof(void*); };
+    const auto never = [](size_t i) {
+        return i == offsetof(rsx_draw_backend, draw_reserve) / sizeof(void*)
+            || i == offsetof(rsx_draw_backend, draw_reserved) / sizeof(void*)
+            || i == offsetof(rsx_draw_backend, bind_vs_constant_rows) / sizeof(void*)
+            || i == offsetof(rsx_draw_backend, depth_tail_as_color) / sizeof(void*);
+    };
     int seen = 0, wrong = 0;
     for (size_t off = 0; off < kWords; off++) {              /* 0 is `user`: nothing left out */
         if (off == ordered) continue;
@@ -406,7 +412,7 @@ void test_caps()
         shattered_render_free(pass);
         seen++;
     }
-    CHECK(seen == 46 && wrong == 0);
+    CHECK(seen == 47 && wrong == 0);
     rsx_draw_backend unordered = full.table;
     unordered.texture_upload_ordered = 0;
     const rsx_draw_backend* pass = shattered_render_passthrough(&unordered, nullptr);

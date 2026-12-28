@@ -38,8 +38,8 @@ This is early access. I've finished the whole campaign on my Mac, but expect som
 | Apple Silicon Mac | Works, tested on an M5 |
 | Keyboard and mouse | Works, and you can rebind keys |
 | Frame rate | 30, 60, 120 or Uncapped |
-| Controller | Not tested yet |
-| Windows and Linux | Not playable yet |
+| Controller | Works (tested with a PS5 DualSense) |
+| Windows and Linux | Experimental: there is a build to try, not tested on a real PC yet |
 
 ## Known issues
 
@@ -94,6 +94,42 @@ The first build needs internet. It took about 7 minutes on an M5 with four build
 
 Don't move the `PS3_GAME` folder afterwards, because the app reads from it. Don't share `.build/` or `dist/`, because they contain code made from the game.
 
+## Windows and Linux (experimental)
+
+The build script for x64 PCs makes the same game with SDL2 and Vulkan. Nobody has played it on a real PC yet, so expect problems, and please report them. You need a graphics driver with Vulkan.
+
+**Ubuntu or Debian**
+
+Install [Rust](https://rustup.rs/) first, then:
+
+```sh
+sudo apt install git clang cmake ninja-build python3 libsdl2-dev glslang-dev glslang-tools spirv-tools libvulkan-dev
+port/build_portable.py "/path/to/EBOOT.elf" "/path/to/GameLogic.prx" "/path/to/PS3_GAME"
+dist/ShatteredDimensions/ShatteredDimensions --game-dir "/path/to/PS3_GAME"
+```
+
+**Windows**
+
+Install Git, Python, Rust, CMake, Ninja, LLVM 22 or later, the Visual Studio Build Tools and [vcpkg](https://vcpkg.io/). Then, in the "x64 Native Tools" prompt:
+
+```bat
+vcpkg install sdl2 glslang vulkan-headers --triplet x64-windows
+python port\build_portable.py C:\path\EBOOT.elf C:\path\GameLogic.prx C:\path\PS3_GAME --vcpkg C:\path\to\vcpkg
+dist\ShatteredDimensions\ShatteredDimensions.exe --game-dir C:\path\PS3_GAME
+```
+
+`--game-dir` is only needed the first time. No disc at hand? `port/build_portable.py --stand-in` checks whether everything builds on your PC.
+
+| What | How |
+| --- | --- |
+| Full screen | F11 or Alt+Enter |
+| Frame rate | Ctrl+F1 to Ctrl+F4: 30, 60, 120, Uncapped |
+| Key bindings | Edit `controls.json`. Changes count as soon as you save. |
+| Free the mouse | Tap left Ctrl, click to take it back |
+| Settings on Linux | `~/.config/shattered-dimensions/`, saves in `~/.local/share/shattered-dimensions/` |
+
+There is no Controls or Picture menu yet, and prompts show PlayStation buttons.
+
 ## Settings and files
 
 | What | Where |
@@ -129,7 +165,7 @@ No. A finished app contains code from the game, so I can't share one.
 From your own disc. Please don't ask for game files, keys or decryption help here.
 
 **Will it run on Windows or Linux?**
-Not yet. Some of the shared code already builds there, but the game doesn't run.
+There is an [experimental build](#windows-and-linux-experimental) to try. It hasn't been tested on a real PC yet.
 
 ## How it works
 

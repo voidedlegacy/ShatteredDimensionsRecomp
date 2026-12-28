@@ -68,6 +68,9 @@ double port_real_fps(void);
 static volatile int g_rsx_frame_gen_want = 0, g_rsx_metal_display_sync = 1;
 static const unsigned long long g_rsx_stat_gpu_wait_ns = 0, g_rsx_stat_gpu_exec_ns = 0, g_rsx_stat_commits = 0;
 #endif
+#if defined(PORT_SDL2)
+extern "C" void rsx_vulkan_backend_set_display_sync(int on);
+#endif
 
 namespace {
 constexpr uint32_t kVblankCount   = 0x007071E4u;
@@ -300,6 +303,9 @@ extern "C" void port_set_fps(int fps)
      * scene), so the gate does the pacing anyway, and waiting made a mouse turn appear later: 71 ms against 61 ms
      * from the event to the screen in a 3600x2196 window (bench/lat.py, scene 300:1), at the same frame rate. */
     g_rsx_metal_display_sync = fps == 30 || fps == 60;
+#if defined(PORT_SDL2)
+    rsx_vulkan_backend_set_display_sync(fps == 30 || fps == 60);
+#endif
     /* Real frames only above 30: no generated ones on top. The player's Smooth
      * Motion choice is kept and comes back with 30. */
     static int smooth_saved = -1;
